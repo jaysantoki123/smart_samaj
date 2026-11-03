@@ -87,7 +87,6 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
   ];
 
   @override
-  @override
   void initState() {
     super.initState();
 
@@ -214,42 +213,84 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
     return '$year-$month-$day';
   }
 
-  // ── Submit Booking & Proceed to Payment ──────
   Future<void> _submitBooking() async {
-    final bookingId =
-        'BK${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
+    if (_isLoading) return;
 
-    final total = _calculatedTotalPrice;
+    if (_selectedSection == null ||
+        _selectedEventType == null ||
+        _fromDate == null ||
+        _selectedTimeSlot == null ||
+        _bookingPreview == null) {
+      return;
+    }
 
-    final newBooking = UserBooking(
-      id: bookingId,
-      userName: _nameController.text.trim(),
-      mobileNumber: '+91 ${_mobileController.text.trim()}',
-      eventType: lang(_selectedEventType!),
-      eventDate: _fromDate!,
-      endDate: _isDateRange ? _toDate : null,
-      timeSlot: _getTimeSlotLabel(_selectedTimeSlot!),
-      hallPart: _selectedSection!.name,
-      isAC: _selectedSection!.hasAC ? _isAC : false,
-      guestCount: int.parse(_guestsController.text.trim()),
-      status: UserBookingStatus.pending,
-      bookedOn: DateTime.now(),
-      note: _noteController.text.trim().isNotEmpty
-          ? _noteController.text.trim()
-          : null,
-      totalAmount: total,
-      paidAmount: 0.0,
-      paymentOption: _selectedPaymentOption,
-      paymentStage: PaymentStage.unpaid,
-    );
+    setState(() => _isLoading = true);
 
-    // Save booking draft to central store
-    BookingStore.instance.addBooking(newBooking);
+    try {
+      final result = await BookingApiService.instance.createBooking(
+        hallId: _hallId,
+        sectionId: _selectedSection!.id,
+        eventTypeId: _selectedEventType!.id,
+        bookingDate: _formatDateForApi(_fromDate!),
+        endDate: _formatDateForApi(_isDateRange ? _toDate! : _fromDate!),
+        eventName: _selectedEventType!.name,
+        guestCount: int.parse(_guestsController.text.trim()),
+        timeSlot: _selectedTimeSlot!,
+        isAC: _selectedSection!.hasAC && _isAC,
+        paymentOption: _selectedPaymentOption == PaymentOption.half
+            ? 'half'
+            : 'full',
+        specialNote: _noteController.text.trim().isEmpty
+            ? null
+            : _noteController.text.trim(),
+      );
 
-    // Navigate to QR Payment screen
-    Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => PaymentScreen(booking: newBooking)),
-    );
+      if (!mounted) return;
+
+      final newBooking = UserBooking(
+        id: result['id'].toString(),
+        userName: _nameController.text.trim(),
+        mobileNumber: '+91 ${_mobileController.text.trim()}',
+        eventType: _selectedEventType!.name,
+        eventDate: _fromDate!,
+        endDate: _isDateRange ? _toDate : null,
+        timeSlot: _getTimeSlotLabel(_selectedTimeSlot!),
+        hallPart: _selectedSection!.name,
+        isAC: _selectedSection!.hasAC && _isAC,
+        guestCount: int.parse(_guestsController.text.trim()),
+        status: UserBookingStatus.pending,
+        bookedOn: DateTime.now(),
+        note: _noteController.text.trim().isEmpty
+            ? null
+            : _noteController.text.trim(),
+        totalAmount: double.parse(result['total_amount'].toString()),
+        paidAmount: 0,
+        paymentOption: _selectedPaymentOption,
+        paymentStage: PaymentStage.unpaid,
+      );
+
+      // Do not insert into BookingStore here.
+      // The booking already exists in the backend.
+
+      setState(() => _isLoading = false);
+
+      Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => PaymentScreen(booking: newBooking)),
+      );
+    } catch (error) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(error.toString().replaceFirst('Exception: ', '')),
+          backgroundColor: AppColors.error,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
   }
 
   // ── Date Picker ────────────────────────────
@@ -1307,7 +1348,7 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                 _reviewRow(
                   Icons.celebration_rounded,
                   lang('event_type'),
-                  lang(_selectedEventType!),
+                  _selectedEventType!.name,
                 ),
                 const Divider(height: AppSpacing.xl),
                 _reviewRow(

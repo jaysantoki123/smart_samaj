@@ -1,3 +1,4 @@
+
 import { DataTypes } from 'sequelize';
 import sequelize from '../config/db.js';
 
@@ -22,6 +23,10 @@ const HallSection = sequelize.define('HallSection', {
   price_per_day: {
     type: DataTypes.DECIMAL(10, 2),
     defaultValue: 0.00
+  },
+  has_ac: {
+    type: DataTypes.BOOLEAN,
+    defaultValue: false
   },
   description: {
     type: DataTypes.TEXT,

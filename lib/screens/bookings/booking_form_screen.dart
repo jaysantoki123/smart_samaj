@@ -2,22 +2,21 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/theme/app_theme.dart';
 import '../../localization/languages/lang.dart';
-import '../../models/admin_models.dart';
 import '../../models/booking_model.dart';
 import '../../utils/calendar_helper.dart';
 import '../../widgets/bookings/form_field_wrapper.dart';
 import '../../widgets/bookings/event_type_selector.dart';
 import '../../screens/bookings/booking_success_screen.dart';
 import '../../screens/bookings/payment_screen.dart';
+import '../../services/booking_service.dart';
+import '../../services/auth_service.dart';
+import '../../models/booking_api_models.dart';
 
 class BookingFormScreen extends StatefulWidget {
   /// Optional pre-selected date from calendar
   final DateTime? preSelectedDate;
 
-  const BookingFormScreen({
-    super.key,
-    this.preSelectedDate,
-  });
+  const BookingFormScreen({super.key, this.preSelectedDate});
 
   @override
   State<BookingFormScreen> createState() => _BookingFormScreenState();
@@ -34,14 +33,27 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
   final _noteController = TextEditingController();
 
   // ── State ──────────────────────────────────
-  String? _selectedEventType;
+
+  BookingEventType? _selectedEventType;
+  BookingHallSection? _selectedSection;
+
+  List<BookingEventType> _eventTypes = [];
+  List<BookingHallSection> _sections = [];
+
+  BookingPreview? _bookingPreview;
+
+  bool _isLoadingOptions = true;
+  String? _optionsError;
+
+  // Use the actual hall ID from your database.
+  final int _hallId = 1;
   DateTime? _fromDate;
   DateTime? _toDate;
   bool _isDateRange = false; // false = single day, true = date range
   String? _selectedTimeSlot;
-  HallSection? _selectedSection;  // admin-managed section
-  bool _isAC = true;              // AC preference within the section
-  PaymentOption _selectedPaymentOption = PaymentOption.half; // 50% advance default
+  bool _isAC = true; // AC preference within the section
+  PaymentOption _selectedPaymentOption =
+      PaymentOption.half; // 50% advance default
   bool _isLoading = false;
   bool _showReview = false;
 
@@ -54,32 +66,66 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
 
   // ── Time Slot Options ──────────────────────
   List<Map<String, dynamic>> get _timeSlots => [
-        {
-          'key': 'morning',
-          'icon': Icons.wb_sunny_rounded,
-          'label': lang('morning'),
-          'time': '8:00 AM - 2:00 PM',
-        },
-        {
-          'key': 'evening',
-          'icon': Icons.nights_stay_rounded,
-          'label': lang('evening'),
-          'time': '4:00 PM - 10:00 PM',
-        },
-        {
-          'key': 'full_day',
-          'icon': Icons.calendar_today_rounded,
-          'label': lang('full_day'),
-          'time': '8:00 AM - 10:00 PM',
-        },
-      ];
+    {
+      'key': 'morning',
+      'icon': Icons.wb_sunny_rounded,
+      'label': lang('morning'),
+      'time': '8:00 AM - 2:00 PM',
+    },
+    {
+      'key': 'evening',
+      'icon': Icons.nights_stay_rounded,
+      'label': lang('evening'),
+      'time': '4:00 PM - 10:00 PM',
+    },
+    {
+      'key': 'full_day',
+      'icon': Icons.calendar_today_rounded,
+      'label': lang('full_day'),
+      'time': '8:00 AM - 10:00 PM',
+    },
+  ];
 
+  @override
   @override
   void initState() {
     super.initState();
+
     _fromDate = widget.preSelectedDate;
-    // Pre-fill mobile (from login — hardcoded for now)
-    _mobileController.text = '9876543210';
+
+    final user = AuthService.instance.currentUser;
+
+    if (user != null) {
+      _nameController.text = user.name;
+      _mobileController.text = user.mobileNumber.replaceAll('+91', '').trim();
+    }
+
+    _loadBookingOptions();
+  }
+
+  Future<void> _loadBookingOptions() async {
+    try {
+      final results = await Future.wait([
+        BookingApiService.instance.fetchEventTypes(),
+        BookingApiService.instance.fetchHallSections(_hallId),
+      ]);
+
+      if (!mounted) return;
+
+      setState(() {
+        _eventTypes = results[0] as List<BookingEventType>;
+        _sections = results[1] as List<BookingHallSection>;
+        _isLoadingOptions = false;
+        _optionsError = null;
+      });
+    } catch (error) {
+      if (!mounted) return;
+
+      setState(() {
+        _isLoadingOptions = false;
+        _optionsError = error.toString();
+      });
+    }
   }
 
   @override
@@ -150,12 +196,6 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
     return isValid;
   }
 
-  // ── Show Review ────────────────────────────
-  void _showReviewSheet() {
-    if (!_validateAll()) return;
-    setState(() => _showReview = true);
-  }
-
   // ── Go Back To Form ────────────────────────
   void _editForm() {
     setState(() => _showReview = false);
@@ -163,23 +203,15 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
 
   // ── Calculate Total Hall Price ───────────────
   double get _calculatedTotalPrice {
-    int days = 1;
-    if (_isDateRange && _fromDate != null && _toDate != null) {
-      days = _toDate!.difference(_fromDate!).inDays + 1;
-      if (days < 1) days = 1;
-    }
-    double basePerDay = 10000.0;
-    if (_selectedSection != null) {
-      if (_selectedSection!.id == 'part_b') {
-        basePerDay = 6000.0;
-      } else if (_selectedSection!.id == 'both') {
-        basePerDay = 15000.0;
-      }
-    }
-    if (_isAC) {
-      basePerDay += 2000.0;
-    }
-    return basePerDay * days;
+    return _bookingPreview?.totalAmount ?? 0;
+  }
+
+  String _formatDateForApi(DateTime date) {
+    final year = date.year.toString().padLeft(4, '0');
+    final month = date.month.toString().padLeft(2, '0');
+    final day = date.day.toString().padLeft(2, '0');
+
+    return '$year-$month-$day';
   }
 
   // ── Submit Booking & Proceed to Payment ──────
@@ -202,7 +234,9 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
       guestCount: int.parse(_guestsController.text.trim()),
       status: UserBookingStatus.pending,
       bookedOn: DateTime.now(),
-      note: _noteController.text.trim().isNotEmpty ? _noteController.text.trim() : null,
+      note: _noteController.text.trim().isNotEmpty
+          ? _noteController.text.trim()
+          : null,
       totalAmount: total,
       paidAmount: 0.0,
       paymentOption: _selectedPaymentOption,
@@ -214,14 +248,15 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
 
     // Navigate to QR Payment screen
     Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => PaymentScreen(booking: newBooking),
-      ),
+      MaterialPageRoute(builder: (_) => PaymentScreen(booking: newBooking)),
     );
   }
 
   // ── Date Picker ────────────────────────────
-  Future<DateTime?> _openDatePicker(DateTime? initial, {DateTime? firstDate}) async {
+  Future<DateTime?> _openDatePicker(
+    DateTime? initial, {
+    DateTime? firstDate,
+  }) async {
     final now = DateTime.now();
     final picked = await showDatePicker(
       context: context,
@@ -330,9 +365,7 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                       controller: _nameController,
                       textCapitalization: TextCapitalization.words,
                       style: AppTextStyles.body,
-                      decoration: InputDecoration(
-                        hintText: lang('enter_name'),
-                      ),
+                      decoration: InputDecoration(hintText: lang('enter_name')),
                       validator: (val) {
                         if (val == null || val.trim().isEmpty) {
                           return lang('field_required');
@@ -352,12 +385,8 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                       controller: _mobileController,
                       keyboardType: TextInputType.phone,
                       maxLength: 10,
-                      style: AppTextStyles.body.copyWith(
-                        letterSpacing: 1.5,
-                      ),
-                      inputFormatters: [
-                        FilteringTextInputFormatter.digitsOnly,
-                      ],
+                      style: AppTextStyles.body.copyWith(letterSpacing: 1.5),
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                       decoration: InputDecoration(
                         hintText: lang('enter_mobile'),
                         counterText: '',
@@ -397,11 +426,12 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                     label: lang('select_event'),
                     icon: Icons.celebration_rounded,
                     child: EventTypeSelector(
+                      eventTypes: _eventTypes,
                       selectedType: _selectedEventType,
                       error: _eventTypeError,
-                      onSelected: (type) {
+                      onSelected: (event) {
                         setState(() {
-                          _selectedEventType = type;
+                          _selectedEventType = event;
                           _eventTypeError = null;
                         });
                       },
@@ -441,26 +471,19 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                   FormFieldWrapper(
                     label: lang('how_many_guests'),
                     icon: Icons.people_rounded,
-                    helperText:
-                        '${lang('min_guests')} | ${lang('max_guests')}',
+                    helperText: '${lang('min_guests')} | ${lang('max_guests')}',
 
                     child: TextFormField(
                       controller: _guestsController,
                       keyboardType: TextInputType.number,
                       maxLength: 3,
-                      style: AppTextStyles.body.copyWith(
-                        letterSpacing: 1.5,
-                      ),
-                      inputFormatters: [
-                        FilteringTextInputFormatter.digitsOnly,
-                      ],
+                      style: AppTextStyles.body.copyWith(letterSpacing: 1.5),
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                       decoration: InputDecoration(
                         hintText: lang('enter_guests'),
                         counterText: '',
                         suffixIcon: Padding(
-                          padding: const EdgeInsets.only(
-                            right: AppSpacing.lg,
-                          ),
+                          padding: const EdgeInsets.only(right: AppSpacing.lg),
                           child: Text(
                             lang('persons'),
                             style: AppTextStyles.secondaryText,
@@ -515,6 +538,7 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
           label: lang('review_booking'),
           icon: Icons.visibility_rounded,
           onTap: _showReviewSheet,
+          isLoading: _isLoading,
         ),
       ],
     );
@@ -524,12 +548,42 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
   /// Hall Section Selector
   /// ─────────────────────────────────────────
   Widget _buildHallSection() {
-    final sections = HallSectionStore.instance.sections;
+    if (_isLoadingOptions) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(20),
+          child: CircularProgressIndicator(),
+        ),
+      );
+    }
+
+    if (_optionsError != null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            _optionsError!,
+            style: AppTextStyles.caption.copyWith(color: AppColors.error),
+          ),
+          TextButton.icon(
+            onPressed: () {
+              setState(() {
+                _isLoadingOptions = true;
+                _optionsError = null;
+              });
+              _loadBookingOptions();
+            },
+            icon: const Icon(Icons.refresh),
+            label: const Text('Retry'),
+          ),
+        ],
+      );
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // ── Section Cards ──────────────────────
-        ...sections.map((section) {
+        ..._sections.map((section) {
           final isSelected = _selectedSection?.id == section.id;
 
           return Padding(
@@ -539,8 +593,8 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                 setState(() {
                   _selectedSection = section;
                   _hallPartError = null;
-                  // auto-set AC based on section capability
                   _isAC = section.hasAC;
+                  _bookingPreview = null;
                 });
               },
               child: AnimatedContainer(
@@ -548,65 +602,41 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                 padding: const EdgeInsets.all(AppSpacing.lg),
                 decoration: BoxDecoration(
                   color: isSelected
-                      ? AppColors.primary.withValues(alpha:  0.07)
+                      ? AppColors.primary.withOpacity(0.07)
                       : AppColors.background,
                   borderRadius: AppRadius.mediumBR,
                   border: Border.all(
-                    color: isSelected
-                        ? AppColors.primary
-                        : _hallPartError != null
-                            ? AppColors.error
-                            : AppColors.border,
+                    color: isSelected ? AppColors.primary : AppColors.border,
                     width: isSelected ? 2 : 1,
                   ),
                 ),
                 child: Row(
                   children: [
-                    // Radio
-                    Container(
-                      width: 22,
-                      height: 22,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: isSelected
-                              ? AppColors.primary
-                              : AppColors.border,
-                          width: 2,
-                        ),
-                        color: isSelected
-                            ? AppColors.primary
-                            : Colors.transparent,
-                      ),
-                      child: isSelected
-                          ? const Icon(
-                              Icons.check_rounded,
-                              size: 14,
-                              color: AppColors.textOnPrimary,
-                            )
-                          : null,
+                    Icon(
+                      isSelected
+                          ? Icons.radio_button_checked
+                          : Icons.radio_button_off,
+                      color: isSelected
+                          ? AppColors.primary
+                          : AppColors.textSecondary,
                     ),
                     const SizedBox(width: AppSpacing.md),
-                    // Icon
+
                     Container(
                       width: 40,
                       height: 40,
                       decoration: BoxDecoration(
-                        color: isSelected
-                            ? AppColors.primary.withValues(alpha:  0.12)
-                            : AppColors.surface,
+                        color: AppColors.surface,
                         borderRadius: AppRadius.smallBR,
                       ),
                       child: Icon(
-                        section.icon,
-                        size: 22,
-                        color: isSelected
-                            ? AppColors.primary
-                            : AppColors.textSecondary,
+                        Icons.meeting_room_rounded,
+                        color: AppColors.primary,
                       ),
                     ),
+
                     const SizedBox(width: AppSpacing.md),
-                    // Label + capacity + AC badge
+
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -614,47 +644,33 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                           Text(
                             section.name,
                             style: AppTextStyles.body.copyWith(
-                              fontWeight: isSelected
-                                  ? FontWeight.w600
-                                  : FontWeight.w400,
-                              color: isSelected
-                                  ? AppColors.primary
-                                  : AppColors.textPrimary,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
                           const SizedBox(height: 4),
-                          Row(
-                            children: [
-                              Text(
-                                '${lang('capacity')}: ${section.capacity} ${lang('persons')}',
-                                style: AppTextStyles.caption,
-                              ),
-                              const SizedBox(width: AppSpacing.sm),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: section.hasAC
-                                      ? AppColors.info.withValues(alpha:  0.1)
-                                      : AppColors.textSecondary.withValues(alpha:  0.1),
-                                  borderRadius: AppRadius.smallBR,
-                                ),
-                                child: Text(
-                                  section.hasAC
-                                      ? lang('with_ac')
-                                      : lang('without_ac'),
-                                  style: AppTextStyles.caption.copyWith(
-                                    fontSize: 10,
-                                    color: section.hasAC
-                                        ? AppColors.info
-                                        : AppColors.textSecondary,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                            ],
+                          Text(
+                            '${lang('capacity')}: '
+                            '${section.capacity} ${lang('persons')}',
+                            style: AppTextStyles.caption,
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            section.hasAC
+                                ? lang('with_ac')
+                                : lang('without_ac'),
+                            style: AppTextStyles.caption.copyWith(
+                              color: section.hasAC
+                                  ? AppColors.info
+                                  : AppColors.textSecondary,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            '₹${section.pricePerDay.toStringAsFixed(0)} / day',
+                            style: AppTextStyles.caption.copyWith(
+                              color: AppColors.primary,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ],
                       ),
@@ -666,28 +682,17 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
           );
         }),
 
-        // Error
-        if (_hallPartError != null) ...[
-          Padding(
-            padding: const EdgeInsets.only(left: AppSpacing.sm),
-            child: Text(
-              _hallPartError!,
-              style: AppTextStyles.caption.copyWith(color: AppColors.error),
-            ),
-          ),
-          const SizedBox(height: AppSpacing.sm),
-        ],
+        if (_sections.isEmpty) const Text('No hall sections available'),
 
-        // ── AC / Non-AC Toggle (only if selected section supports AC) ──
-        if (_selectedSection != null && _selectedSection!.hasAC) ...[  
-          const SizedBox(height: AppSpacing.sm),
+        if (_hallPartError != null)
           Text(
-            lang('ac_preference'),
-            style: AppTextStyles.caption.copyWith(
-              color: AppColors.textSecondary,
-              fontWeight: FontWeight.w500,
-            ),
+            _hallPartError!,
+            style: AppTextStyles.caption.copyWith(color: AppColors.error),
           ),
+
+        if (_selectedSection != null && _selectedSection!.hasAC) ...[
+          const SizedBox(height: AppSpacing.md),
+          Text(lang('ac_preference'), style: AppTextStyles.caption),
           const SizedBox(height: AppSpacing.sm),
           Container(
             decoration: BoxDecoration(
@@ -754,8 +759,7 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                   color: isSelected
                       ? AppColors.textOnPrimary
                       : AppColors.textSecondary,
-                  fontWeight:
-                      isSelected ? FontWeight.w600 : FontWeight.w400,
+                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
                 ),
               ),
             ],
@@ -808,38 +812,37 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
         const SizedBox(height: AppSpacing.md),
 
         // ── Date Picker(s) ────────────────────
-        if (!_isDateRange) ...
-          [_buildSingleDateTile(
+        if (!_isDateRange) ...[
+          _buildSingleDateTile(
             date: _fromDate,
             hint: lang('select_date'),
             error: _fromDateError,
             onTap: _pickFromDate,
-          )]
-        else ...
-          [
-            // From Date
-            _buildSingleDateTile(
-              date: _fromDate,
-              hint: lang('select_from_date'),
-              error: _fromDateError,
-              onTap: _pickFromDate,
-              label: lang('from_date'),
-            ),
-            const SizedBox(height: AppSpacing.md),
-            // To Date
-            _buildSingleDateTile(
-              date: _toDate,
-              hint: lang('select_to_date'),
-              error: _toDateError,
-              onTap: _pickToDate,
-              label: lang('to_date'),
-            ),
-            // Duration chip
-            if (_fromDate != null && _toDate != null) ...[  
-              const SizedBox(height: AppSpacing.sm),
-              _buildDurationChip(),
-            ],
+          ),
+        ] else ...[
+          // From Date
+          _buildSingleDateTile(
+            date: _fromDate,
+            hint: lang('select_from_date'),
+            error: _fromDateError,
+            onTap: _pickFromDate,
+            label: lang('from_date'),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          // To Date
+          _buildSingleDateTile(
+            date: _toDate,
+            hint: lang('select_to_date'),
+            error: _toDateError,
+            onTap: _pickToDate,
+            label: lang('to_date'),
+          ),
+          // Duration chip
+          if (_fromDate != null && _toDate != null) ...[
+            const SizedBox(height: AppSpacing.sm),
+            _buildDurationChip(),
           ],
+        ],
       ],
     );
   }
@@ -881,8 +884,7 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                   color: isSelected
                       ? AppColors.textOnPrimary
                       : AppColors.textSecondary,
-                  fontWeight:
-                      isSelected ? FontWeight.w600 : FontWeight.w400,
+                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
                 ),
               ),
             ],
@@ -903,7 +905,7 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (label != null) ...[  
+        if (label != null) ...[
           Text(
             label,
             style: AppTextStyles.caption.copyWith(
@@ -925,8 +927,8 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                 color: error != null
                     ? AppColors.error
                     : date != null
-                        ? AppColors.primary
-                        : AppColors.border,
+                    ? AppColors.primary
+                    : AppColors.border,
                 width: date != null ? 2 : 1,
               ),
             ),
@@ -934,8 +936,9 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
               children: [
                 Icon(
                   Icons.event_rounded,
-                  color:
-                      date != null ? AppColors.primary : AppColors.textSecondary,
+                  color: date != null
+                      ? AppColors.primary
+                      : AppColors.textSecondary,
                   size: 24,
                 ),
                 const SizedBox(width: AppSpacing.md),
@@ -976,15 +979,13 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
             ),
           ),
         ),
-        if (error != null) ...[  
+        if (error != null) ...[
           const SizedBox(height: AppSpacing.sm),
           Padding(
             padding: const EdgeInsets.only(left: AppSpacing.sm),
             child: Text(
               error,
-              style: AppTextStyles.caption.copyWith(
-                color: AppColors.error,
-              ),
+              style: AppTextStyles.caption.copyWith(color: AppColors.error),
             ),
           ),
         ],
@@ -1001,11 +1002,9 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
         vertical: AppSpacing.sm,
       ),
       decoration: BoxDecoration(
-        color: AppColors.primary.withValues(alpha:  0.08),
+        color: AppColors.primary.withValues(alpha: 0.08),
         borderRadius: AppRadius.smallBR,
-        border: Border.all(
-          color: AppColors.primary.withValues(alpha:  0.25),
-        ),
+        border: Border.all(color: AppColors.primary.withValues(alpha: 0.25)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -1056,15 +1055,15 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                 padding: const EdgeInsets.all(AppSpacing.lg),
                 decoration: BoxDecoration(
                   color: isSelected
-                      ? AppColors.primary.withValues(alpha:  0.08)
+                      ? AppColors.primary.withValues(alpha: 0.08)
                       : AppColors.background,
                   borderRadius: AppRadius.mediumBR,
                   border: Border.all(
                     color: isSelected
                         ? AppColors.primary
                         : _timeSlotError != null
-                            ? AppColors.error
-                            : AppColors.border,
+                        ? AppColors.error
+                        : AppColors.border,
                     width: isSelected ? 2 : 1,
                   ),
                 ),
@@ -1111,8 +1110,7 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                     // Label + time
                     Expanded(
                       child: Column(
-                        crossAxisAlignment:
-                            CrossAxisAlignment.start,
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
                             label,
@@ -1126,10 +1124,7 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                             ),
                           ),
                           const SizedBox(height: 2),
-                          Text(
-                            time,
-                            style: AppTextStyles.caption,
-                          ),
+                          Text(time, style: AppTextStyles.caption),
                         ],
                       ),
                     ),
@@ -1146,9 +1141,7 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
             padding: const EdgeInsets.only(left: AppSpacing.sm),
             child: Text(
               _timeSlotError!,
-              style: AppTextStyles.caption.copyWith(
-                color: AppColors.error,
-              ),
+              style: AppTextStyles.caption.copyWith(color: AppColors.error),
             ),
           ),
         ],
@@ -1190,7 +1183,7 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                           vertical: AppSpacing.sm,
                         ),
                         decoration: BoxDecoration(
-                          color: AppColors.primary.withValues(alpha:  0.1),
+                          color: AppColors.primary.withValues(alpha: 0.1),
                           borderRadius: AppRadius.smallBR,
                         ),
                         child: Row(
@@ -1204,8 +1197,7 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                             const SizedBox(width: AppSpacing.xs),
                             Text(
                               lang('edit'),
-                              style:
-                                  AppTextStyles.secondaryText.copyWith(
+                              style: AppTextStyles.secondaryText.copyWith(
                                 color: AppColors.primary,
                                 fontWeight: FontWeight.w600,
                               ),
@@ -1259,7 +1251,7 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
         border: Border.all(color: AppColors.border),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha:  0.04),
+            color: Colors.black.withValues(alpha: 0.04),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),
@@ -1272,7 +1264,7 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
             width: double.infinity,
             padding: const EdgeInsets.all(AppSpacing.lg),
             decoration: BoxDecoration(
-              color: AppColors.primary.withValues(alpha:  0.06),
+              color: AppColors.primary.withValues(alpha: 0.06),
               borderRadius: const BorderRadius.vertical(
                 top: Radius.circular(AppRadius.card),
               ),
@@ -1358,6 +1350,13 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                   '₹${_calculatedTotalPrice.toStringAsFixed(0)}',
                 ),
 
+                _reviewRow(
+                  Icons.account_balance_wallet_rounded,
+                  'Advance amount',
+                  '₹${_bookingPreview!.advanceAmount.toStringAsFixed(0)}',
+                ),
+                const Divider(height: AppSpacing.xl),
+
                 const SizedBox(height: AppSpacing.lg),
                 const Divider(),
                 const SizedBox(height: AppSpacing.md),
@@ -1382,14 +1381,16 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                     padding: const EdgeInsets.all(AppSpacing.md),
                     decoration: BoxDecoration(
                       color: _selectedPaymentOption == PaymentOption.half
-                          ? AppColors.primary.withValues(alpha:  0.08)
+                          ? AppColors.primary.withValues(alpha: 0.08)
                           : AppColors.surface,
                       borderRadius: AppRadius.smallBR,
                       border: Border.all(
                         color: _selectedPaymentOption == PaymentOption.half
                             ? AppColors.primary
                             : AppColors.border,
-                        width: _selectedPaymentOption == PaymentOption.half ? 2 : 1,
+                        width: _selectedPaymentOption == PaymentOption.half
+                            ? 2
+                            : 1,
                       ),
                     ),
                     child: Row(
@@ -1399,7 +1400,8 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                           value: PaymentOption.half,
                           groupValue: _selectedPaymentOption,
                           onChanged: (val) {
-                            if (val != null) setState(() => _selectedPaymentOption = val);
+                            if (val != null)
+                              setState(() => _selectedPaymentOption = val);
                           },
                           activeColor: AppColors.primary,
                         ),
@@ -1408,7 +1410,8 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
                                 children: [
                                   Text(
                                     lang('pay_first_half'),
@@ -1428,7 +1431,9 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                               const SizedBox(height: 4),
                               Text(
                                 lang('first_half_desc'),
-                                style: AppTextStyles.caption.copyWith(color: AppColors.textSecondary),
+                                style: AppTextStyles.caption.copyWith(
+                                  color: AppColors.textSecondary,
+                                ),
                               ),
                             ],
                           ),
@@ -1450,14 +1455,16 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                     padding: const EdgeInsets.all(AppSpacing.md),
                     decoration: BoxDecoration(
                       color: _selectedPaymentOption == PaymentOption.full
-                          ? AppColors.primary.withValues(alpha:  0.08)
+                          ? AppColors.primary.withValues(alpha: 0.08)
                           : AppColors.surface,
                       borderRadius: AppRadius.smallBR,
                       border: Border.all(
                         color: _selectedPaymentOption == PaymentOption.full
                             ? AppColors.primary
                             : AppColors.border,
-                        width: _selectedPaymentOption == PaymentOption.full ? 2 : 1,
+                        width: _selectedPaymentOption == PaymentOption.full
+                            ? 2
+                            : 1,
                       ),
                     ),
                     child: Row(
@@ -1467,7 +1474,8 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                           value: PaymentOption.full,
                           groupValue: _selectedPaymentOption,
                           onChanged: (val) {
-                            if (val != null) setState(() => _selectedPaymentOption = val);
+                            if (val != null)
+                              setState(() => _selectedPaymentOption = val);
                           },
                           activeColor: AppColors.primary,
                         ),
@@ -1476,7 +1484,8 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
                                 children: [
                                   Text(
                                     lang('pay_full'),
@@ -1496,7 +1505,9 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                               const SizedBox(height: 4),
                               Text(
                                 lang('full_pay_desc'),
-                                style: AppTextStyles.caption.copyWith(color: AppColors.textSecondary),
+                                style: AppTextStyles.caption.copyWith(
+                                  color: AppColors.textSecondary,
+                                ),
                               ),
                             ],
                           ),
@@ -1541,9 +1552,7 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
               const SizedBox(height: 2),
               Text(
                 value,
-                style: AppTextStyles.body.copyWith(
-                  fontWeight: FontWeight.w500,
-                ),
+                style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w500),
               ),
             ],
           ),
@@ -1590,9 +1599,7 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                     right: index < total - 1 ? AppSpacing.xs : 0,
                   ),
                   decoration: BoxDecoration(
-                    color: isActive
-                        ? AppColors.primary
-                        : AppColors.border,
+                    color: isActive ? AppColors.primary : AppColors.border,
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
@@ -1619,7 +1626,7 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
         color: AppColors.background,
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha:  0.08),
+            color: Colors.black.withValues(alpha: 0.08),
             blurRadius: 10,
             offset: const Offset(0, -2),
           ),

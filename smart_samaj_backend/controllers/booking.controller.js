@@ -1,11 +1,76 @@
 import { Booking, EventType, HallSection, Hall, Payment, Notification } from '../models/index.js';
 import { Op } from 'sequelize';
+import crypto from 'crypto';
 
-// GET /api/bookings/event-types
+const ACTIVE_BOOKING_STATUSES = [
+  'pending',
+  'approved',
+  'confirmed'
+];
+
+const getBookingConflict = async ({
+  sectionId,
+  startDate,
+  endDate,
+  timeSlot,
+  excludeId = null
+}) => {
+  const where = {
+    section_id: sectionId,
+    status: {
+      [Op.in]: ACTIVE_BOOKING_STATUSES
+    },
+    booking_date: {
+      [Op.lte]: endDate
+    },
+    [Op.and]: [
+      {
+        [Op.or]: [
+          {
+            end_date: {
+              [Op.gte]: startDate
+            }
+          },
+          {
+            [Op.and]: [
+              { end_date: null },
+              {
+                booking_date: {
+                  [Op.gte]: startDate
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  };
+
+  // A full-day booking conflicts with every time slot.
+  if (timeSlot !== 'full_day') {
+    where.time_slot = {
+      [Op.in]: [timeSlot, 'full_day']
+    };
+  }
+
+  if (excludeId !== null) {
+    where.id = {
+      [Op.ne]: excludeId
+    };
+  }
+
+  return Booking.findOne({ where });
+};
+
 export const getEventTypes = async (req, res, next) => {
   try {
-    const types = await EventType.findAll({ where: { is_active: 1 } });
-    res.json({
+    const types = await EventType.findAll({
+      where: { is_active: 1 },
+      attributes: ['id', 'name', 'description'],
+      order: [['id', 'ASC']]
+    });
+
+    return res.json({
       success: true,
       data: types
     });
@@ -17,37 +82,87 @@ export const getEventTypes = async (req, res, next) => {
 // POST /api/bookings/preview
 export const previewBooking = async (req, res, next) => {
   try {
-    const { section_id, booking_date } = req.body;
-    if (!section_id || !booking_date) {
-      return res.status(400).json({ success: false, message: 'section_id and booking_date are required' });
+    const {
+      hall_id,
+      section_id,
+      booking_date,
+      end_date,
+      time_slot
+    } = req.body;
+
+    if (!hall_id || !section_id || !booking_date) {
+      return res.status(400).json({
+        success: false,
+        message: 'Hall, section and booking date are required'
+      });
     }
 
-    const section = await HallSection.findByPk(section_id);
-    if (!section) {
-      return res.status(404).json({ success: false, message: 'Section not found' });
+    const startDate = booking_date;
+    const endDate = end_date || booking_date;
+    const selectedSlot = time_slot || 'full_day';
+
+    if (
+      !['morning', 'evening', 'full_day'].includes(selectedSlot)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid time slot'
+      });
     }
 
-    const totalAmount = parseFloat(section.price_per_day);
-    const advanceAmount = Math.round(totalAmount * 0.5); // 50% advance
+    if (endDate < startDate) {
+      return res.status(400).json({
+        success: false,
+        message: 'End date cannot be before start date'
+      });
+    }
 
-    // Check availability
-    const existing = await Booking.findOne({
+    const section = await HallSection.findOne({
       where: {
-        section_id: section_id,
-        booking_date: booking_date,
-        status: { [Op.in]: ['pending', 'approved', 'confirmed'] }
+        id: section_id,
+        hall_id
       }
     });
 
-    res.json({
+    if (!section) {
+      return res.status(404).json({
+        success: false,
+        message: 'Hall section not found'
+      });
+    }
+
+    const conflict = await getBookingConflict({
+      sectionId: section_id,
+      startDate,
+      endDate,
+      timeSlot: selectedSlot
+    });
+
+    const days =
+      Math.floor(
+        (new Date(`${endDate}T00:00:00`) -
+          new Date(`${startDate}T00:00:00`)) /
+        86400000
+      ) + 1;
+
+    const totalAmount =
+      Number(section.price_per_day) * days;
+
+    const advanceAmount = Math.round(totalAmount * 0.5);
+
+    return res.json({
       success: true,
       data: {
         section_id: section.id,
         section_name: section.name,
-        booking_date: booking_date,
-        is_available: !existing,
+        booking_date: startDate,
+        end_date: endDate,
+        time_slot: selectedSlot,
+        days,
+        is_available: !conflict,
         total_amount: totalAmount,
-        advance_amount: advanceAmount
+        advance_amount: advanceAmount,
+        full_amount: totalAmount
       }
     });
   } catch (error) {
@@ -55,74 +170,190 @@ export const previewBooking = async (req, res, next) => {
   }
 };
 
+
+
+
 // POST /api/bookings
 export const createBooking = async (req, res, next) => {
   try {
+    // Always take the user ID from the verified JWT.
     const userId = req.user.id;
-    const { hall_id, section_id, event_type_id, booking_date, event_name, guest_count } = req.body;
 
-    if (!hall_id || !section_id || !event_type_id || !booking_date || !event_name) {
-      return res.status(400).json({ success: false, message: 'Missing required booking fields' });
+    const {
+      hall_id,
+      section_id,
+      event_type_id,
+      booking_date,
+      end_date,
+      event_name,
+      guest_count,
+      time_slot,
+      is_ac,
+      special_note,
+      payment_option
+    } = req.body;
+
+    if (
+      !hall_id ||
+      !section_id ||
+      !event_type_id ||
+      !booking_date ||
+      !event_name
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Missing required booking fields'
+      });
     }
 
-    // Check slot availability
-    const existing = await Booking.findOne({
+    const startDate = booking_date;
+    const endDate = end_date || booking_date;
+    const selectedSlot = time_slot || 'full_day';
+    const selectedPayment = payment_option || 'half';
+
+    if (
+      !['morning', 'evening', 'full_day'].includes(selectedSlot)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid time slot'
+      });
+    }
+
+    if (!['half', 'full'].includes(selectedPayment)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid payment option'
+      });
+    }
+
+    if (endDate < startDate) {
+      return res.status(400).json({
+        success: false,
+        message: 'End date cannot be before start date'
+      });
+    }
+
+    const guests = Number(guest_count);
+
+    if (!Number.isInteger(guests) || guests < 10 || guests > 500) {
+      return res.status(400).json({
+        success: false,
+        message: 'Guest count must be between 10 and 500'
+      });
+    }
+
+    const hall = await Hall.findByPk(hall_id);
+
+    if (!hall) {
+      return res.status(404).json({
+        success: false,
+        message: 'Hall not found'
+      });
+    }
+
+    const section = await HallSection.findOne({
       where: {
-        section_id: section_id,
-        booking_date: booking_date,
-        status: { [Op.in]: ['pending', 'approved', 'confirmed'] }
+        id: section_id,
+        hall_id
       }
     });
 
-    if (existing) {
-      return res.status(400).json({ success: false, message: 'Hall section is already booked or reserved on this date' });
-    }
-
-    // Fetch section details for price
-    const section = await HallSection.findByPk(section_id);
     if (!section) {
-      return res.status(404).json({ success: false, message: 'Hall section not found' });
+      return res.status(404).json({
+        success: false,
+        message: 'Selected section does not belong to this hall'
+      });
     }
 
-    const totalAmount = parseFloat(section.price_per_day);
+    const eventType = await EventType.findOne({
+      where: {
+        id: event_type_id,
+        is_active: 1
+      }
+    });
+
+    if (!eventType) {
+      return res.status(404).json({
+        success: false,
+        message: 'Event type not found'
+      });
+    }
+
+    if (is_ac && !section.has_ac) {
+      return res.status(400).json({
+        success: false,
+        message: 'AC is not available in this section'
+      });
+    }
+
+    const conflict = await getBookingConflict({
+      sectionId: section_id,
+      startDate,
+      endDate,
+      timeSlot: selectedSlot
+    });
+
+    if (conflict) {
+      return res.status(409).json({
+        success: false,
+        message: 'Selected hall section is not available for these dates and time'
+      });
+    }
+
+    const days =
+      Math.floor(
+        (new Date(`${endDate}T00:00:00`) -
+          new Date(`${startDate}T00:00:00`)) /
+        86400000
+      ) + 1;
+
+    const totalAmount =
+      Number(section.price_per_day) * days;
+
     const advanceAmount = Math.round(totalAmount * 0.5);
 
-    // Generate unique booking number
-    const dateStr = String(booking_date).replace(/-/g, '');
-    const randomCode = Math.floor(1000 + Math.random() * 9000);
-    const bookingNumber = `BK-${dateStr}-${randomCode}`;
+    const bookingNumber =
+      `BK-${Date.now()}-${crypto.randomInt(1000, 9999)}`;
 
     const booking = await Booking.create({
       booking_number: bookingNumber,
       user_id: userId,
-      hall_id: hall_id,
-      section_id: section_id,
-      event_type_id: event_type_id,
-      booking_date: booking_date,
-      event_name: event_name,
-      guest_count: guest_count || 50,
+      hall_id,
+      section_id,
+      event_type_id,
+      booking_date: startDate,
+      end_date: endDate,
+      time_slot: selectedSlot,
+      event_name: event_name.trim(),
+      guest_count: guests,
+      is_ac: Boolean(is_ac),
+      special_note: special_note?.trim() || null,
+      payment_option: selectedPayment,
       total_amount: totalAmount,
       advance_amount: advanceAmount,
       status: 'pending'
     });
 
-    // Send Notification
     await Notification.create({
       user_id: userId,
       title: 'Booking Request Created',
-      message: `Your booking request #${bookingNumber} for ${event_name} on ${booking_date} has been submitted.`,
+      message:
+        `Your booking ${bookingNumber} for ${event_name} ` +
+        `from ${startDate} to ${endDate} has been submitted.`,
       type: 'booking'
     });
 
-    res.status(201).json({
+    return res.status(201).json({
       success: true,
       message: 'Booking request created successfully',
       data: {
         id: booking.id,
-        booking_number: bookingNumber,
-        status: 'pending',
-        total_amount: totalAmount,
-        advance_amount: advanceAmount
+        booking_number: booking.booking_number,
+        status: booking.status,
+        total_amount: Number(booking.total_amount),
+        advance_amount: Number(booking.advance_amount),
+        payment_option: booking.payment_option
       }
     });
   } catch (error) {

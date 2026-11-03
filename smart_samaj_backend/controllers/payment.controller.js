@@ -43,7 +43,19 @@ export const submitPayment = async (req, res, next) => {
     }
 
     // Verify booking belongs to user
-    const booking = await Booking.findByPk(booking_id);
+    const booking = await Booking.findOne({
+      where: {
+        id: booking_id,
+        user_id: userId
+      }
+    });
+
+    if (!booking) {
+      return res.status(404).json({
+        success: false,
+        message: 'Booking not found'
+      });
+    }
     if (!booking) {
       return res.status(404).json({ success: false, message: 'Booking not found' });
     }

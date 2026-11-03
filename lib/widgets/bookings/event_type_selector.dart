@@ -1,110 +1,121 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/app_theme.dart';
 import '../../localization/languages/lang.dart';
+import '../../models/booking_api_models.dart';
 
 class EventTypeSelector extends StatelessWidget {
-  final String? selectedType;
-  final ValueChanged<String> onSelected;
+  final List<BookingEventType> eventTypes;
+  final BookingEventType? selectedType;
+  final ValueChanged<BookingEventType> onSelected;
   final String? error;
 
   const EventTypeSelector({
     super.key,
+    required this.eventTypes,
     required this.selectedType,
     required this.onSelected,
     this.error,
   });
 
+  IconData _getIcon(String name) {
+    final value = name.toLowerCase();
+
+    if (value.contains('wedding')) {
+      return Icons.favorite_rounded;
+    }
+    if (value.contains('engagement')) {
+      return Icons.diamond_rounded;
+    }
+    if (value.contains('birthday')) {
+      return Icons.cake_rounded;
+    }
+    if (value.contains('meeting')) {
+      return Icons.groups_rounded;
+    }
+    if (value.contains('religious')) {
+      return Icons.temple_hindu_rounded;
+    }
+
+    return Icons.more_horiz_rounded;
+  }
+
   @override
   Widget build(BuildContext context) {
-    final eventTypes = [
-      {'key': 'wedding', 'icon': Icons.favorite_rounded},
-      {'key': 'engagement', 'icon': Icons.diamond_rounded},
-      {'key': 'birthday', 'icon': Icons.cake_rounded},
-      {'key': 'meeting', 'icon': Icons.groups_rounded},
-      {'key': 'religious', 'icon': Icons.temple_hindu_rounded},
-      {'key': 'other', 'icon': Icons.more_horiz_rounded},
-    ];
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // ── Grid of event types ──────────────
-        GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 3,
-            crossAxisSpacing: 10,
-            mainAxisSpacing: 10,
-            childAspectRatio: 1.1,
-          ),
-          itemCount: eventTypes.length,
-          itemBuilder: (context, index) {
-            final type = eventTypes[index];
-            final key = type['key'] as String;
-            final icon = type['icon'] as IconData;
-            final isSelected = selectedType == key;
+        if (eventTypes.isEmpty)
+          const Text('No event types available')
+        else
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 3,
+              crossAxisSpacing: 10,
+              mainAxisSpacing: 10,
+              childAspectRatio: 1.1,
+            ),
+            itemCount: eventTypes.length,
+            itemBuilder: (context, index) {
+              final event = eventTypes[index];
 
-            return GestureDetector(
-              onTap: () => onSelected(key),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                decoration: BoxDecoration(
-                  color: isSelected
-                      ? AppColors.primary.withOpacity(0.1)
-                      : AppColors.background,
-                  borderRadius: AppRadius.mediumBR,
-                  border: Border.all(
+              final isSelected = selectedType?.id == event.id;
+
+              return GestureDetector(
+                onTap: () => onSelected(event),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  decoration: BoxDecoration(
                     color: isSelected
-                        ? AppColors.primary
-                        : AppColors.border,
-                    width: isSelected ? 2 : 1,
-                  ),
-                ),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      icon,
-                      size: 28,
-                      color: isSelected
-                          ? AppColors.primary
-                          : AppColors.textSecondary,
+                        ? AppColors.primary.withOpacity(0.1)
+                        : AppColors.background,
+                    borderRadius: AppRadius.mediumBR,
+                    border: Border.all(
+                      color: isSelected ? AppColors.primary : AppColors.border,
+                      width: isSelected ? 2 : 1,
                     ),
-                    const SizedBox(height: AppSpacing.sm),
-                    Text(
-                      lang(key),
-                      style: AppTextStyles.caption.copyWith(
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        _getIcon(event.name),
+                        size: 28,
                         color: isSelected
                             ? AppColors.primary
-                            : AppColors.textPrimary,
-                        fontWeight: isSelected
-                            ? FontWeight.w600
-                            : FontWeight.w400,
-                        fontSize: 13,
+                            : AppColors.textSecondary,
                       ),
-                      textAlign: TextAlign.center,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
+                      const SizedBox(height: AppSpacing.sm),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        child: Text(
+                          event.name,
+                          textAlign: TextAlign.center,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTextStyles.caption.copyWith(
+                            color: isSelected
+                                ? AppColors.primary
+                                : AppColors.textPrimary,
+                            fontWeight: isSelected
+                                ? FontWeight.w600
+                                : FontWeight.w400,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            );
-          },
-        ),
+              );
+            },
+          ),
 
-        // ── Error Text ───────────────────────
         if (error != null) ...[
           const SizedBox(height: AppSpacing.sm),
-          Padding(
-            padding: const EdgeInsets.only(left: AppSpacing.sm),
-            child: Text(
-              error!,
-              style: AppTextStyles.caption.copyWith(
-                color: AppColors.error,
-              ),
-            ),
+          Text(
+            error!,
+            style: AppTextStyles.caption.copyWith(color: AppColors.error),
           ),
         ],
       ],

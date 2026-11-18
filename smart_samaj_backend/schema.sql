@@ -54,6 +54,7 @@ CREATE TABLE IF NOT EXISTS `hall_sections` (
   `name` VARCHAR(100) NOT NULL,
   `capacity` INT NOT NULL DEFAULT 100,
   `price_per_day` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  `has_ac` TINYINT(1) NOT NULL DEFAULT 0,
   `description` TEXT,
   `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -77,8 +78,13 @@ CREATE TABLE IF NOT EXISTS `bookings` (
   `section_id` INT NOT NULL,
   `event_type_id` INT NOT NULL,
   `booking_date` DATE NOT NULL,
+  `end_date` DATE DEFAULT NULL,
+  `time_slot` ENUM('morning', 'evening', 'full_day') NOT NULL DEFAULT 'full_day',
   `event_name` VARCHAR(150) NOT NULL,
   `guest_count` INT NOT NULL DEFAULT 50,
+  `is_ac` TINYINT(1) NOT NULL DEFAULT 0,
+  `special_note` VARCHAR(200) DEFAULT NULL,
+  `payment_option` ENUM('half', 'full') NOT NULL DEFAULT 'half',
   `total_amount` DECIMAL(10,2) NOT NULL,
   `advance_amount` DECIMAL(10,2) NOT NULL,
   `status` ENUM('pending', 'approved', 'rejected', 'confirmed', 'cancelled') DEFAULT 'pending',
@@ -98,6 +104,7 @@ CREATE TABLE IF NOT EXISTS `payments` (
   `user_id` INT NOT NULL,
   `amount` DECIMAL(10,2) NOT NULL,
   `payment_mode` VARCHAR(50) DEFAULT 'UPI',
+  `payment_stage` ENUM('first_half', 'second_half', 'full') NOT NULL DEFAULT 'first_half',
   `utr_number` VARCHAR(100) NOT NULL,
   `screenshot_url` VARCHAR(255) DEFAULT NULL,
   `status` ENUM('pending', 'verified', 'rejected') DEFAULT 'pending',
@@ -107,7 +114,8 @@ CREATE TABLE IF NOT EXISTS `payments` (
   `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   FOREIGN KEY (`booking_id`) REFERENCES `bookings`(`id`) ON DELETE CASCADE,
-  FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
+  FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE,
+  INDEX `idx_payments_utr` (`utr_number`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Notices Table

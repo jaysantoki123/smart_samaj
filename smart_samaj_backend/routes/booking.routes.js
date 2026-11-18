@@ -9,11 +9,13 @@ router.post('/preview', bookingController.previewBooking);
 
     // router.use(authenticateToken);
 
-router.post('/',authenticateToken, bookingController.createBooking);
+router.post('/', authenticateToken, bookingController.createBooking);
 router.post('/confirm', authenticateToken, bookingController.confirmBooking);
+router.get('/my-bookings', authenticateToken, bookingController.getMyBookings);
 router.get('/my', authenticateToken, bookingController.getMyBookings);
 router.get('/:id', authenticateToken, bookingController.getBookingById);
 router.put('/:id/cancel', authenticateToken, bookingController.cancelBooking);
+router.post('/:id/cancel', authenticateToken, bookingController.cancelBooking);
 router.put('/:id/reschedule', authenticateToken, bookingController.rescheduleBooking);
 
 export default router;

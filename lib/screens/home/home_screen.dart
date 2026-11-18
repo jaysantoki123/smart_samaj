@@ -113,264 +113,210 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-
-  
-Widget _buildHomeSkeleton() {
-  return Shimmer.fromColors(
-    baseColor: const Color(0xFFE5E8E5),
-    highlightColor: const Color(0xFFF7F8F7),
-    period: const Duration(milliseconds: 1400),
-    child: SingleChildScrollView(
-      physics: const NeverScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 30),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Greeting header
-          Row(
-            children: [
-              _skeletonBox(
-                width: 64,
-                height: 64,
-                radius: 40,
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _skeletonBox(width: 105, height: 16),
-                    const SizedBox(height: 10),
-                    _skeletonBox(width: 190, height: 25),
-                  ],
-                ),
-              ),
-            ],
-          ),
-
-          const SizedBox(height: 30),
-
-          // Community hall banner
-          _skeletonBox(
-            width: double.infinity,
-            height: 220,
-            radius: 28,
-          ),
-
-          const SizedBox(height: 28),
-
-          // Today's availability
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(26),
-            ),
-            child: Row(
+  Widget _buildHomeSkeleton() {
+    return Shimmer.fromColors(
+      baseColor: const Color(0xFFE5E8E5),
+      highlightColor: const Color(0xFFF7F8F7),
+      period: const Duration(milliseconds: 1400),
+      child: SingleChildScrollView(
+        physics: const NeverScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 30),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Greeting header
+            Row(
               children: [
-                _skeletonBox(
-                  width: 80,
-                  height: 80,
-                  radius: 18,
-                ),
-                const SizedBox(width: 22),
+                _skeletonBox(width: 64, height: 64, radius: 40),
+                const SizedBox(width: 16),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _skeletonBox(width: 120, height: 20),
-                      const SizedBox(height: 14),
-                      _skeletonBox(width: 175, height: 24),
+                      _skeletonBox(width: 105, height: 16),
+                      const SizedBox(height: 10),
+                      _skeletonBox(width: 190, height: 25),
                     ],
                   ),
                 ),
-                _skeletonBox(
-                  width: 20,
-                  height: 20,
-                  radius: 20,
-                ),
               ],
             ),
-          ),
 
-          const SizedBox(height: 38),
+            const SizedBox(height: 30),
 
-          // Services heading
-          _skeletonBox(width: 100, height: 28),
+            // Community hall banner
+            _skeletonBox(width: double.infinity, height: 220, radius: 28),
 
-          const SizedBox(height: 22),
+            const SizedBox(height: 28),
 
-          // Hall booking
-          _buildSkeletonServiceCard(),
-
-          const SizedBox(height: 20),
-
-          // My bookings
-          _buildSkeletonServiceCard(),
-
-          const SizedBox(height: 38),
-
-          // Latest notices heading
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              _skeletonBox(width: 145, height: 28),
-              _skeletonBox(width: 70, height: 18),
-            ],
-          ),
-
-          const SizedBox(height: 22),
-
-          // Notice cards
-          _buildSkeletonNoticeCard(),
-          const SizedBox(height: 18),
-          _buildSkeletonNoticeCard(),
-
-          const SizedBox(height: 38),
-
-          // Admin contact card
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(22),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(26),
+            // Today's availability
+            Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(26),
+              ),
+              child: Row(
+                children: [
+                  _skeletonBox(width: 80, height: 80, radius: 18),
+                  const SizedBox(width: 22),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _skeletonBox(width: 120, height: 20),
+                        const SizedBox(height: 14),
+                        _skeletonBox(width: 175, height: 24),
+                      ],
+                    ),
+                  ),
+                  _skeletonBox(width: 20, height: 20, radius: 20),
+                ],
+              ),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+
+            const SizedBox(height: 38),
+
+            // Services heading
+            _skeletonBox(width: 100, height: 28),
+
+            const SizedBox(height: 22),
+
+            // Hall booking
+            _buildSkeletonServiceCard(),
+
+            const SizedBox(height: 20),
+
+            // My bookings
+            _buildSkeletonServiceCard(),
+
+            const SizedBox(height: 38),
+
+            // Latest notices heading
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                _skeletonBox(width: 145, height: 24),
-                const SizedBox(height: 22),
-                Row(
-                  children: [
-                    _skeletonBox(
-                      width: 64,
-                      height: 64,
-                      radius: 40,
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          _skeletonBox(width: 145, height: 20),
-                          const SizedBox(height: 12),
-                          _skeletonBox(width: 125, height: 16),
-                        ],
-                      ),
-                    ),
-                    _skeletonBox(
-                      width: 58,
-                      height: 58,
-                      radius: 40,
-                    ),
-                  ],
-                ),
+                _skeletonBox(width: 145, height: 28),
+                _skeletonBox(width: 70, height: 18),
               ],
             ),
-          ),
+
+            const SizedBox(height: 22),
+
+            // Notice cards
+            _buildSkeletonNoticeCard(),
+            const SizedBox(height: 18),
+            _buildSkeletonNoticeCard(),
+
+            const SizedBox(height: 38),
+
+            // Admin contact card
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(22),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(26),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _skeletonBox(width: 145, height: 24),
+                  const SizedBox(height: 22),
+                  Row(
+                    children: [
+                      _skeletonBox(width: 64, height: 64, radius: 40),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _skeletonBox(width: 145, height: 20),
+                            const SizedBox(height: 12),
+                            _skeletonBox(width: 125, height: 16),
+                          ],
+                        ),
+                      ),
+                      _skeletonBox(width: 58, height: 58, radius: 40),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // Reusable skeleton shape
+  Widget _skeletonBox({
+    double? width,
+    required double height,
+    double radius = 12,
+  }) {
+    return Container(
+      width: width,
+      height: height,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(radius),
+      ),
+    );
+  }
+
+  // Service card skeleton
+  Widget _buildSkeletonServiceCard() {
+    return Container(
+      width: double.infinity,
+      height: 158,
+      padding: const EdgeInsets.symmetric(horizontal: 26),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(26),
+      ),
+      child: Row(
+        children: [
+          _skeletonBox(width: 78, height: 78, radius: 18),
+          const SizedBox(width: 28),
+          Expanded(child: _skeletonBox(width: 130, height: 25)),
+          _skeletonBox(width: 54, height: 54, radius: 40),
         ],
       ),
-    ),
-  );
-}
+    );
+  }
 
-// Reusable skeleton shape
-Widget _skeletonBox({
-  double? width,
-  required double height,
-  double radius = 12,
-}) {
-  return Container(
-    width: width,
-    height: height,
-    decoration: BoxDecoration(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(radius),
-    ),
-  );
-}
-
-// Service card skeleton
-Widget _buildSkeletonServiceCard() {
-  return Container(
-    width: double.infinity,
-    height: 158,
-    padding: const EdgeInsets.symmetric(horizontal: 26),
-    decoration: BoxDecoration(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(26),
-    ),
-    child: Row(
-      children: [
-        _skeletonBox(
-          width: 78,
-          height: 78,
-          radius: 18,
-        ),
-        const SizedBox(width: 28),
-        Expanded(
-          child: _skeletonBox(
-            width: 130,
-            height: 25,
+  // Notice card skeleton
+  Widget _buildSkeletonNoticeCard() {
+    return Container(
+      width: double.infinity,
+      height: 135,
+      padding: const EdgeInsets.all(22),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(24),
+      ),
+      child: Row(
+        children: [
+          _skeletonBox(width: 65, height: 65, radius: 16),
+          const SizedBox(width: 20),
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _skeletonBox(width: double.infinity, height: 20),
+                const SizedBox(height: 12),
+                _skeletonBox(width: 150, height: 20),
+              ],
+            ),
           ),
-        ),
-        _skeletonBox(
-          width: 54,
-          height: 54,
-          radius: 40,
-        ),
-      ],
-    ),
-  );
-}
-
-// Notice card skeleton
-Widget _buildSkeletonNoticeCard() {
-  return Container(
-    width: double.infinity,
-    height: 135,
-    padding: const EdgeInsets.all(22),
-    decoration: BoxDecoration(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(24),
-    ),
-    child: Row(
-      children: [
-        _skeletonBox(
-          width: 65,
-          height: 65,
-          radius: 16,
-        ),
-        const SizedBox(width: 20),
-        Expanded(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _skeletonBox(
-                width: double.infinity,
-                height: 20,
-              ),
-              const SizedBox(height: 12),
-              _skeletonBox(
-                width: 150,
-                height: 20,
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(width: 10),
-        _skeletonBox(
-          width: 12,
-          height: 22,
-          radius: 6,
-        ),
-      ],
-    ),
-  );
-}
-
+          const SizedBox(width: 10),
+          _skeletonBox(width: 12, height: 22, radius: 6),
+        ],
+      ),
+    );
+  }
 
   /// ─────────────────────────────────────────
   /// Greeting with user name
@@ -389,7 +335,7 @@ Widget _buildSkeletonNoticeCard() {
             width: 52,
             height: 52,
             decoration: BoxDecoration(
-              color: AppColors.primary.withOpacity(0.1),
+              color: AppColors.primary.withValues(alpha: 0.1),
               shape: BoxShape.circle,
               border: Border.all(color: AppColors.primaryLight, width: 2),
             ),
@@ -443,7 +389,7 @@ Widget _buildSkeletonNoticeCard() {
         ),
         boxShadow: [
           BoxShadow(
-            color: AppColors.primary.withOpacity(0.3),
+            color: AppColors.primary.withValues(alpha: 0.3),
             blurRadius: 12,
             offset: const Offset(0, 4),
           ),
@@ -468,8 +414,8 @@ Widget _buildSkeletonNoticeCard() {
             // Green overlay to preserve your design
             Positioned.fill(
               child: Container(
-                color: AppColors.primaryDark.withOpacity(
-                  hall.images.isNotEmpty ? 0.72 : 0.0,
+                color: AppColors.primaryDark.withValues(
+                  alpha: hall.images.isNotEmpty ? 0.72 : 0.0,
                 ),
               ),
             ),
@@ -481,7 +427,7 @@ Widget _buildSkeletonNoticeCard() {
               child: Icon(
                 Icons.account_balance_rounded,
                 size: 180,
-                color: Colors.white.withOpacity(0.08),
+                color: Colors.white.withValues(alpha: 0.08),
               ),
             ),
 
@@ -498,7 +444,7 @@ Widget _buildSkeletonNoticeCard() {
                       vertical: AppSpacing.xs,
                     ),
                     decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.2),
+                      color: Colors.white.withValues(alpha: 0.2),
                       borderRadius: AppRadius.smallBR,
                     ),
                     child: Text(
@@ -567,12 +513,12 @@ Widget _buildSkeletonNoticeCard() {
         borderRadius: AppRadius.cardBR,
         border: Border.all(
           color: isAvailableToday
-              ? AppColors.available.withOpacity(0.3)
-              : AppColors.booked.withOpacity(0.3),
+              ? AppColors.available.withValues(alpha: 0.3)
+              : AppColors.booked.withValues(alpha: 0.3),
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.04),
+            color: Colors.black.withValues(alpha: 0.04),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),
@@ -586,8 +532,8 @@ Widget _buildSkeletonNoticeCard() {
             height: 52,
             decoration: BoxDecoration(
               color: isAvailableToday
-                  ? AppColors.available.withOpacity(0.1)
-                  : AppColors.booked.withOpacity(0.1),
+                  ? AppColors.available.withValues(alpha: 0.1)
+                  : AppColors.booked.withValues(alpha: 0.1),
               borderRadius: AppRadius.mediumBR,
             ),
             child: Icon(
@@ -635,7 +581,7 @@ Widget _buildSkeletonNoticeCard() {
                       (isAvailableToday
                               ? AppColors.available
                               : AppColors.booked)
-                          .withOpacity(0.4),
+                          .withValues(alpha: 0.4),
                   blurRadius: 6,
                   spreadRadius: 2,
                 ),
@@ -664,13 +610,16 @@ Widget _buildSkeletonNoticeCard() {
           label: lang('book_hall'),
           color: AppColors.primary,
           onTap: () {
-            Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const BookingFormScreen()),
-            );
+            final mainShell = MainShellState.of(context);
+            if (mainShell != null) {
+              mainShell.switchTab(1);
+            } else {
+              Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const BookingFormScreen()),
+              );
+            }
           },
         ),
-
-        const SizedBox(height: AppSpacing.md),
 
         const SizedBox(height: AppSpacing.md),
 
@@ -755,10 +704,10 @@ Widget _buildSkeletonNoticeCard() {
       decoration: BoxDecoration(
         color: AppColors.background,
         borderRadius: AppRadius.cardBR,
-        border: Border.all(color: color.withOpacity(0.2)),
+        border: Border.all(color: color.withValues(alpha: 0.2)),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.03),
+            color: Colors.black.withValues(alpha: 0.03),
             blurRadius: 6,
             offset: const Offset(0, 2),
           ),
@@ -771,7 +720,7 @@ Widget _buildSkeletonNoticeCard() {
             width: 44,
             height: 44,
             decoration: BoxDecoration(
-              color: color.withOpacity(0.1),
+              color: color.withValues(alpha: 0.1),
               borderRadius: AppRadius.smallBR,
             ),
             child: Icon(icon, color: color, size: 24),
@@ -814,7 +763,7 @@ Widget _buildSkeletonNoticeCard() {
         border: Border.all(color: AppColors.border),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.03),
+            color: Colors.black.withValues(alpha: 0.03),
             blurRadius: 6,
             offset: const Offset(0, 2),
           ),
@@ -885,7 +834,7 @@ Widget _buildSkeletonNoticeCard() {
                   width: AppSize.minTouchTarget,
                   height: AppSize.minTouchTarget,
                   decoration: BoxDecoration(
-                    color: AppColors.success.withOpacity(0.1),
+                    color: AppColors.success.withValues(alpha: 0.1),
                     shape: BoxShape.circle,
                   ),
                   child: const Icon(
@@ -931,10 +880,10 @@ class _QuickActionButton extends StatelessWidget {
         decoration: BoxDecoration(
           color: AppColors.background,
           borderRadius: AppRadius.cardBR,
-          border: Border.all(color: color.withOpacity(0.2)),
+          border: Border.all(color: color.withValues(alpha: 0.2)),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withOpacity(0.04),
+              color: Colors.black.withValues(alpha: 0.04),
               blurRadius: 8,
               offset: const Offset(0, 2),
             ),
@@ -947,7 +896,7 @@ class _QuickActionButton extends StatelessWidget {
               width: 52,
               height: 52,
               decoration: BoxDecoration(
-                color: color.withOpacity(0.1),
+                color: color.withValues(alpha: 0.1),
                 borderRadius: AppRadius.mediumBR,
               ),
               child: Icon(icon, color: color, size: 28),
@@ -970,7 +919,7 @@ class _QuickActionButton extends StatelessWidget {
               width: 36,
               height: 36,
               decoration: BoxDecoration(
-                color: color.withOpacity(0.1),
+                color: color.withValues(alpha: 0.1),
                 shape: BoxShape.circle,
               ),
               child: Icon(Icons.arrow_forward_rounded, color: color, size: 20),

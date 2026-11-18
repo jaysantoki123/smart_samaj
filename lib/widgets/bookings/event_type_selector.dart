@@ -20,19 +20,19 @@ class EventTypeSelector extends StatelessWidget {
   IconData _getIcon(String name) {
     final value = name.toLowerCase();
 
-    if (value.contains('wedding')) {
+    if (value.contains('wedding') || value.contains('લગ્ન')) {
       return Icons.favorite_rounded;
     }
-    if (value.contains('engagement')) {
+    if (value.contains('engagement') || value.contains('સગાઈ')) {
       return Icons.diamond_rounded;
     }
-    if (value.contains('birthday')) {
+    if (value.contains('birthday') || value.contains('જન્મદિવસ')) {
       return Icons.cake_rounded;
     }
-    if (value.contains('meeting')) {
+    if (value.contains('meeting') || value.contains('બેઠક') || value.contains('મીટિંગ')) {
       return Icons.groups_rounded;
     }
-    if (value.contains('religious')) {
+    if (value.contains('religious') || value.contains('ધાર્મિક') || value.contains('પૂજા')) {
       return Icons.temple_hindu_rounded;
     }
 

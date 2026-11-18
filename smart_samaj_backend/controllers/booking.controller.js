@@ -1,67 +1,14 @@
-import { Booking, EventType, HallSection, Hall, Payment, Notification } from '../models/index.js';
-import { Op } from 'sequelize';
+import { Booking, EventType, HallSection, Hall, Payment, Notification, sequelize } from '../models/index.js';
 import crypto from 'crypto';
+import {
+  validateDates,
+  calculateDurationAndPricing,
+  getBookingConflict,
+  VALID_TIME_SLOTS,
+  VALID_PAYMENT_OPTIONS
+} from '../utils/booking.helper.js';
 
-const ACTIVE_BOOKING_STATUSES = [
-  'pending',
-  'approved',
-  'confirmed'
-];
-
-const getBookingConflict = async ({
-  sectionId,
-  startDate,
-  endDate,
-  timeSlot,
-  excludeId = null
-}) => {
-  const where = {
-    section_id: sectionId,
-    status: {
-      [Op.in]: ACTIVE_BOOKING_STATUSES
-    },
-    booking_date: {
-      [Op.lte]: endDate
-    },
-    [Op.and]: [
-      {
-        [Op.or]: [
-          {
-            end_date: {
-              [Op.gte]: startDate
-            }
-          },
-          {
-            [Op.and]: [
-              { end_date: null },
-              {
-                booking_date: {
-                  [Op.gte]: startDate
-                }
-              }
-            ]
-          }
-        ]
-      }
-    ]
-  };
-
-  // A full-day booking conflicts with every time slot.
-  if (timeSlot !== 'full_day') {
-    where.time_slot = {
-      [Op.in]: [timeSlot, 'full_day']
-    };
-  }
-
-  if (excludeId !== null) {
-    where.id = {
-      [Op.ne]: excludeId
-    };
-  }
-
-  return Booking.findOne({ where });
-};
-
+// GET /api/bookings/event-types
 export const getEventTypes = async (req, res, next) => {
   try {
     const types = await EventType.findAll({
@@ -97,25 +44,23 @@ export const previewBooking = async (req, res, next) => {
       });
     }
 
-    const startDate = booking_date;
-    const endDate = end_date || booking_date;
     const selectedSlot = time_slot || 'full_day';
-
-    if (
-      !['morning', 'evening', 'full_day'].includes(selectedSlot)
-    ) {
+    if (!VALID_TIME_SLOTS.includes(selectedSlot)) {
       return res.status(400).json({
         success: false,
-        message: 'Invalid time slot'
+        message: 'Invalid time slot. Allowed: morning, evening, full_day'
       });
     }
 
-    if (endDate < startDate) {
+    const dateValidation = validateDates(booking_date, end_date);
+    if (!dateValidation.isValid) {
       return res.status(400).json({
         success: false,
-        message: 'End date cannot be before start date'
+        message: dateValidation.message
       });
     }
+
+    const { startDate, endDate: effectiveEndDate } = dateValidation;
 
     const section = await HallSection.findOne({
       where: {
@@ -127,28 +72,22 @@ export const previewBooking = async (req, res, next) => {
     if (!section) {
       return res.status(404).json({
         success: false,
-        message: 'Hall section not found'
+        message: 'Selected hall section not found or does not belong to this hall'
       });
     }
 
     const conflict = await getBookingConflict({
       sectionId: section_id,
       startDate,
-      endDate,
+      endDate: effectiveEndDate,
       timeSlot: selectedSlot
     });
 
-    const days =
-      Math.floor(
-        (new Date(`${endDate}T00:00:00`) -
-          new Date(`${startDate}T00:00:00`)) /
-        86400000
-      ) + 1;
-
-    const totalAmount =
-      Number(section.price_per_day) * days;
-
-    const advanceAmount = Math.round(totalAmount * 0.5);
+    const pricing = calculateDurationAndPricing(
+      section.price_per_day,
+      startDate,
+      effectiveEndDate
+    );
 
     return res.json({
       success: true,
@@ -156,13 +95,13 @@ export const previewBooking = async (req, res, next) => {
         section_id: section.id,
         section_name: section.name,
         booking_date: startDate,
-        end_date: endDate,
+        end_date: effectiveEndDate,
         time_slot: selectedSlot,
-        days,
+        days: pricing.days,
         is_available: !conflict,
-        total_amount: totalAmount,
-        advance_amount: advanceAmount,
-        full_amount: totalAmount
+        total_amount: pricing.totalAmount,
+        advance_amount: pricing.advanceAmount,
+        full_amount: pricing.fullAmount
       }
     });
   } catch (error) {
@@ -170,14 +109,18 @@ export const previewBooking = async (req, res, next) => {
   }
 };
 
-
-
-
 // POST /api/bookings
 export const createBooking = async (req, res, next) => {
+  let transaction;
   try {
-    // Always take the user ID from the verified JWT.
-    const userId = req.user.id;
+    // User ID is strictly read from authenticated token
+    const userId = req.user?.id;
+    if (!userId) {
+      return res.status(401).json({
+        success: false,
+        message: 'Authentication required'
+      });
+    }
 
     const {
       hall_id,
@@ -193,62 +136,65 @@ export const createBooking = async (req, res, next) => {
       payment_option
     } = req.body;
 
-    if (
-      !hall_id ||
-      !section_id ||
-      !event_type_id ||
-      !booking_date ||
-      !event_name
-    ) {
+    if (!hall_id || !section_id || !event_type_id || !booking_date) {
       return res.status(400).json({
         success: false,
-        message: 'Missing required booking fields'
+        message: 'Missing required booking fields (hall_id, section_id, event_type_id, booking_date)'
       });
     }
 
-    const startDate = booking_date;
-    const endDate = end_date || booking_date;
     const selectedSlot = time_slot || 'full_day';
+    if (!VALID_TIME_SLOTS.includes(selectedSlot)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid time slot. Allowed: morning, evening, full_day'
+      });
+    }
+
     const selectedPayment = payment_option || 'half';
-
-    if (
-      !['morning', 'evening', 'full_day'].includes(selectedSlot)
-    ) {
+    if (!VALID_PAYMENT_OPTIONS.includes(selectedPayment)) {
       return res.status(400).json({
         success: false,
-        message: 'Invalid time slot'
+        message: 'Invalid payment option. Allowed: half, full'
       });
     }
 
-    if (!['half', 'full'].includes(selectedPayment)) {
+    const dateValidation = validateDates(booking_date, end_date);
+    if (!dateValidation.isValid) {
       return res.status(400).json({
         success: false,
-        message: 'Invalid payment option'
+        message: dateValidation.message
       });
     }
 
-    if (endDate < startDate) {
-      return res.status(400).json({
-        success: false,
-        message: 'End date cannot be before start date'
-      });
-    }
+    const { startDate, endDate: effectiveEndDate } = dateValidation;
 
     const guests = Number(guest_count);
-
     if (!Number.isInteger(guests) || guests < 10 || guests > 500) {
       return res.status(400).json({
         success: false,
-        message: 'Guest count must be between 10 and 500'
+        message: 'Guest count must be an integer between 10 and 500'
       });
     }
 
-    const hall = await Hall.findByPk(hall_id);
+    if (special_note && special_note.trim().length > 200) {
+      return res.status(400).json({
+        success: false,
+        message: 'Special note cannot exceed 200 characters'
+      });
+    }
+
+    const hall = await Hall.findOne({
+      where: {
+        id: hall_id,
+        status: 'active'
+      }
+    });
 
     if (!hall) {
       return res.status(404).json({
         success: false,
-        message: 'Hall not found'
+        message: 'Active hall not found'
       });
     }
 
@@ -276,45 +222,53 @@ export const createBooking = async (req, res, next) => {
     if (!eventType) {
       return res.status(404).json({
         success: false,
-        message: 'Event type not found'
+        message: 'Active event type not found'
       });
     }
+
+    const storedEventName = (event_name && event_name.trim().length > 0)
+      ? event_name.trim()
+      : eventType.name;
 
     if (is_ac && !section.has_ac) {
       return res.status(400).json({
         success: false,
-        message: 'AC is not available in this section'
+        message: 'AC is not supported in this hall section'
       });
     }
 
+    // Begin transaction for safe booking creation and concurrency protection
+    transaction = await sequelize.transaction();
+
+    // Re-verify availability within transaction to avoid race conditions
     const conflict = await getBookingConflict({
       sectionId: section_id,
       startDate,
-      endDate,
-      timeSlot: selectedSlot
+      endDate: effectiveEndDate,
+      timeSlot: selectedSlot,
+      transaction
     });
 
     if (conflict) {
+      await transaction.rollback();
       return res.status(409).json({
         success: false,
-        message: 'Selected hall section is not available for these dates and time'
+        message: 'Selected hall section is not available for the requested date and time slot'
       });
     }
 
-    const days =
-      Math.floor(
-        (new Date(`${endDate}T00:00:00`) -
-          new Date(`${startDate}T00:00:00`)) /
-        86400000
-      ) + 1;
+    const pricing = calculateDurationAndPricing(
+      section.price_per_day,
+      startDate,
+      effectiveEndDate
+    );
 
-    const totalAmount =
-      Number(section.price_per_day) * days;
-
-    const advanceAmount = Math.round(totalAmount * 0.5);
-
-    const bookingNumber =
-      `BK-${Date.now()}-${crypto.randomInt(1000, 9999)}`;
+    const now = new Date();
+    const yyyy = now.getFullYear();
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const dd = String(now.getDate()).padStart(2, '0');
+    const randomHex = crypto.randomBytes(2).toString('hex').toUpperCase();
+    const bookingNumber = `BK-${yyyy}${mm}${dd}-${randomHex}`;
 
     const booking = await Booking.create({
       booking_number: bookingNumber,
@@ -323,26 +277,30 @@ export const createBooking = async (req, res, next) => {
       section_id,
       event_type_id,
       booking_date: startDate,
-      end_date: endDate,
+      end_date: effectiveEndDate,
       time_slot: selectedSlot,
-      event_name: event_name.trim(),
+      event_name: storedEventName,
       guest_count: guests,
-      is_ac: Boolean(is_ac),
+      is_ac: Boolean(is_ac && section.has_ac),
       special_note: special_note?.trim() || null,
       payment_option: selectedPayment,
-      total_amount: totalAmount,
-      advance_amount: advanceAmount,
+      total_amount: pricing.totalAmount,
+      advance_amount: pricing.advanceAmount,
       status: 'pending'
-    });
+    }, { transaction });
 
-    await Notification.create({
-      user_id: userId,
-      title: 'Booking Request Created',
-      message:
-        `Your booking ${bookingNumber} for ${event_name} ` +
-        `from ${startDate} to ${endDate} has been submitted.`,
-      type: 'booking'
-    });
+    try {
+      await Notification.create({
+        user_id: userId,
+        title: 'Booking Request Created',
+        message: `Your booking request #${bookingNumber} for ${storedEventName} (${startDate} to ${effectiveEndDate}) has been received.`,
+        type: 'booking'
+      }, { transaction });
+    } catch (notifErr) {
+      console.warn('Booking notification could not be created:', notifErr.message);
+    }
+
+    await transaction.commit();
 
     return res.status(201).json({
       success: true,
@@ -357,17 +315,26 @@ export const createBooking = async (req, res, next) => {
       }
     });
   } catch (error) {
+    if (transaction) {
+      try { await transaction.rollback(); } catch (_) {}
+    }
     next(error);
   }
 };
 
-// POST /api/bookings/confirm
+// POST /api/bookings/confirm (Admin / verified confirmation)
 export const confirmBooking = async (req, res, next) => {
   try {
     const userId = req.user.id;
     const { booking_id } = req.body;
 
-    const booking = await Booking.findOne({ where: { id: booking_id, user_id: userId } });
+    const booking = await Booking.findOne({
+      where: {
+        id: booking_id,
+        user_id: userId
+      }
+    });
+
     if (!booking) {
       return res.status(404).json({ success: false, message: 'Booking not found' });
     }
@@ -378,7 +345,7 @@ export const confirmBooking = async (req, res, next) => {
     res.json({
       success: true,
       message: 'Booking confirmed successfully',
-      booking_id: parseInt(booking_id)
+      booking_id: booking.id
     });
   } catch (error) {
     next(error);
@@ -386,20 +353,15 @@ export const confirmBooking = async (req, res, next) => {
 };
 
 // GET /api/bookings/my
-// GET /api/bookings/my
 export const getMyBookings = async (req, res, next) => {
   try {
-    // Get logged-in user's ID from JWT
     const userId = req.user?.id;
-
     if (!userId) {
       return res.status(401).json({
         success: false,
         message: 'User authentication required'
       });
     }
-
-    console.log('Logged-in User ID:', userId);
 
     const bookings = await Booking.findAll({
       where: {
@@ -409,32 +371,64 @@ export const getMyBookings = async (req, res, next) => {
         {
           model: Hall,
           as: 'hall',
-          attributes: ['name']
+          attributes: ['id', 'name', 'address', 'contact_number']
         },
         {
           model: HallSection,
           as: 'section',
-          attributes: ['name']
+          attributes: ['id', 'name', 'capacity', 'price_per_day', 'has_ac']
         },
         {
           model: EventType,
           as: 'eventType',
-          attributes: ['name']
+          attributes: ['id', 'name']
+        },
+        {
+          model: Payment,
+          as: 'payments',
+          attributes: [
+            'id',
+            'amount',
+            'payment_mode',
+            'payment_stage',
+            'utr_number',
+            'screenshot_url',
+            'status',
+            'reject_reason',
+            'created_at',
+            'verified_at'
+          ]
         }
       ],
       order: [['created_at', 'DESC']]
     });
 
-    console.log('GET MY BOOKINGS USER ID:', req.user.id);
-
     const data = bookings.map(b => {
       const plain = b.toJSON();
+
+      const payments = plain.payments || [];
+      const verifiedPayments = payments.filter(p => p.status === 'verified');
+      const paidAmount = verifiedPayments.reduce((acc, p) => acc + Number(p.amount), 0);
+
+      const firstHalfPayment = payments.find(p => p.payment_stage === 'first_half' || p.payment_stage === 'full');
+      const secondHalfPayment = payments.find(p => p.payment_stage === 'second_half');
+
+      let paymentStage = 'unpaid';
+      if (paidAmount >= Number(plain.total_amount)) {
+        paymentStage = 'fullyPaid';
+      } else if (paidAmount > 0) {
+        paymentStage = 'firstHalfPaid';
+      }
 
       return {
         ...plain,
         hall_name: plain.hall?.name || null,
         section_name: plain.section?.name || null,
-        event_type_name: plain.eventType?.name || null
+        event_type_name: plain.eventType?.name || null,
+        paid_amount: paidAmount,
+        payment_stage: paymentStage,
+        first_half_payment: firstHalfPayment || null,
+        second_half_payment: secondHalfPayment || null
       };
     });
 
@@ -443,7 +437,6 @@ export const getMyBookings = async (req, res, next) => {
       count: data.length,
       data
     });
-
   } catch (error) {
     next(error);
   }
@@ -457,32 +450,69 @@ export const getBookingById = async (req, res, next) => {
 
     const booking = await Booking.findByPk(id, {
       include: [
-        { model: Hall, as: 'hall', attributes: ['name'] },
-        { model: HallSection, as: 'section', attributes: ['name'] },
-        { model: EventType, as: 'eventType', attributes: ['name'] },
-        { model: Payment, as: 'payment', attributes: ['id', 'utr_number', 'screenshot_url', 'status'] }
+        { model: Hall, as: 'hall', attributes: ['id', 'name', 'address', 'contact_number'] },
+        { model: HallSection, as: 'section', attributes: ['id', 'name', 'capacity', 'price_per_day', 'has_ac'] },
+        { model: EventType, as: 'eventType', attributes: ['id', 'name'] },
+        {
+          model: Payment,
+          as: 'payments',
+          attributes: [
+            'id',
+            'amount',
+            'payment_mode',
+            'payment_stage',
+            'utr_number',
+            'screenshot_url',
+            'status',
+            'reject_reason',
+            'created_at',
+            'verified_at'
+          ]
+        }
       ]
     });
 
-    if (!booking || (booking.user_id !== userId && req.user.role !== 'admin')) {
+    if (!booking) {
       return res.status(404).json({ success: false, message: 'Booking not found' });
     }
 
+    if (booking.user_id !== userId && req.user.role !== 'admin') {
+      return res.status(403).json({ success: false, message: 'Not authorized to view this booking' });
+    }
+
     const plain = booking.toJSON();
+    const payments = plain.payments || [];
+    const verifiedPayments = payments.filter(p => p.status === 'verified');
+    const paidAmount = verifiedPayments.reduce((acc, p) => acc + Number(p.amount), 0);
+
+    const firstHalfPayment = payments.find(p => p.payment_stage === 'first_half' || p.payment_stage === 'full');
+    const secondHalfPayment = payments.find(p => p.payment_stage === 'second_half');
+
+    let paymentStage = 'unpaid';
+    if (paidAmount >= Number(plain.total_amount)) {
+      paymentStage = 'fullyPaid';
+    } else if (paidAmount > 0) {
+      paymentStage = 'firstHalfPaid';
+    }
+
     const data = {
       ...plain,
       hall_name: plain.hall ? plain.hall.name : null,
       section_name: plain.section ? plain.section.name : null,
       event_type_name: plain.eventType ? plain.eventType.name : null,
-      payment_id: plain.payment ? plain.payment.id : null,
-      utr_number: plain.payment ? plain.payment.utr_number : null,
-      screenshot_url: plain.payment ? plain.payment.screenshot_url : null,
-      payment_status: plain.payment ? plain.payment.status : null
+      paid_amount: paidAmount,
+      payment_stage: paymentStage,
+      first_half_payment: firstHalfPayment || null,
+      second_half_payment: secondHalfPayment || null,
+      payment_id: firstHalfPayment ? firstHalfPayment.id : null,
+      utr_number: firstHalfPayment ? firstHalfPayment.utr_number : null,
+      screenshot_url: firstHalfPayment ? firstHalfPayment.screenshot_url : null,
+      payment_status: firstHalfPayment ? firstHalfPayment.status : null
     };
 
     res.json({
       success: true,
-      data: data
+      data
     });
   } catch (error) {
     next(error);
@@ -505,21 +535,29 @@ export const cancelBooking = async (req, res, next) => {
       return res.status(403).json({ success: false, message: 'Not authorized to cancel this booking' });
     }
 
+    if (booking.status === 'cancelled') {
+      return res.status(400).json({ success: false, message: 'Booking is already cancelled' });
+    }
+
     booking.status = 'cancelled';
-    booking.cancel_reason = cancel_reason || 'Cancelled by user';
+    booking.cancel_reason = cancel_reason?.trim() || 'Cancelled by user';
     await booking.save();
 
-    // Send Notification
-    await Notification.create({
-      user_id: booking.user_id,
-      title: 'Booking Cancelled',
-      message: `Your booking #${booking.booking_number} has been cancelled.`,
-      type: 'booking'
-    });
+    try {
+      await Notification.create({
+        user_id: booking.user_id,
+        title: 'Booking Cancelled',
+        message: `Your booking #${booking.booking_number} has been cancelled.`,
+        type: 'booking'
+      });
+    } catch (notifErr) {
+      console.warn('Cancel notification could not be created:', notifErr.message);
+    }
 
     res.json({
       success: true,
-      message: 'Booking cancelled successfully'
+      message: 'Booking cancelled successfully',
+      data: booking
     });
   } catch (error) {
     next(error);
@@ -531,7 +569,7 @@ export const rescheduleBooking = async (req, res, next) => {
   try {
     const { id } = req.params;
     const userId = req.user.id;
-    const { new_booking_date } = req.body;
+    const { new_booking_date, new_end_date } = req.body;
 
     if (!new_booking_date) {
       return res.status(400).json({ success: false, message: 'new_booking_date is required' });
@@ -543,30 +581,40 @@ export const rescheduleBooking = async (req, res, next) => {
     }
 
     if (booking.user_id !== userId && req.user.role !== 'admin') {
-      return res.status(403).json({ success: false, message: 'Not authorized' });
+      return res.status(403).json({ success: false, message: 'Not authorized to reschedule this booking' });
     }
 
-    // Check if new slot is available
-    const existing = await Booking.findOne({
-      where: {
-        section_id: booking.section_id,
-        booking_date: new_booking_date,
-        id: { [Op.ne]: id },
-        status: { [Op.in]: ['pending', 'approved', 'confirmed'] }
-      }
+    const dateValidation = validateDates(new_booking_date, new_end_date);
+    if (!dateValidation.isValid) {
+      return res.status(400).json({ success: false, message: dateValidation.message });
+    }
+
+    const conflict = await getBookingConflict({
+      sectionId: booking.section_id,
+      startDate: dateValidation.startDate,
+      endDate: dateValidation.endDate,
+      timeSlot: booking.time_slot,
+      excludeId: booking.id
     });
 
-    if (existing) {
-      return res.status(400).json({ success: false, message: 'The section is not available on the new requested date' });
+    if (conflict) {
+      return res.status(409).json({
+        success: false,
+        message: 'The section is not available on the requested new date'
+      });
     }
 
-    booking.booking_date = new_booking_date;
+    booking.booking_date = dateValidation.startDate;
+    booking.end_date = dateValidation.endDate;
     await booking.save();
 
     res.json({
       success: true,
       message: 'Booking rescheduled successfully',
-      new_booking_date: new_booking_date
+      data: {
+        booking_date: booking.booking_date,
+        end_date: booking.end_date
+      }
     });
   } catch (error) {
     next(error);

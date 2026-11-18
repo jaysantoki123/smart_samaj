@@ -138,7 +138,7 @@ export const getAdminBookingById = async (req, res, next) => {
         { model: User, as: 'user', attributes: ['name', 'mobile_number', 'email'] },
         { model: HallSection, as: 'section', attributes: ['name'] },
         { model: EventType, as: 'eventType', attributes: ['name'] },
-        { model: Payment, as: 'payment', attributes: ['id', 'utr_number', 'screenshot_url', 'status', 'amount'] }
+        { model: Payment, as: 'payments', attributes: ['id', 'utr_number', 'screenshot_url', 'status', 'amount', 'payment_stage', 'created_at', 'verified_at'] }
       ]
     });
 
@@ -147,18 +147,22 @@ export const getAdminBookingById = async (req, res, next) => {
     }
 
     const plain = booking.toJSON();
+    const payments = plain.payments || [];
+    const latestPayment = payments[payments.length - 1] || null;
+
     const data = {
       ...plain,
+      payments,
       user_name: plain.user ? plain.user.name : null,
       mobile_number: plain.user ? plain.user.mobile_number : null,
       user_email: plain.user ? plain.user.email : null,
       section_name: plain.section ? plain.section.name : null,
       event_type_name: plain.eventType ? plain.eventType.name : null,
-      payment_id: plain.payment ? plain.payment.id : null,
-      utr_number: plain.payment ? plain.payment.utr_number : null,
-      screenshot_url: plain.payment ? plain.payment.screenshot_url : null,
-      payment_status: plain.payment ? plain.payment.status : null,
-      payment_amount: plain.payment ? plain.payment.amount : null
+      payment_id: latestPayment ? latestPayment.id : null,
+      utr_number: latestPayment ? latestPayment.utr_number : null,
+      screenshot_url: latestPayment ? latestPayment.screenshot_url : null,
+      payment_status: latestPayment ? latestPayment.status : null,
+      payment_amount: latestPayment ? latestPayment.amount : null
     };
 
     res.json({

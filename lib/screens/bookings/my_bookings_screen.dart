@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../core/theme/app_theme.dart';
 import '../../localization/languages/lang.dart';
 import '../../models/booking_model.dart';
+import '../../services/booking_service.dart';
 import 'booking_details_screen.dart';
 import '../../widgets/bookings/booking_card.dart';
 import '../../widgets/bookings/empty_bookings.dart';
@@ -17,11 +18,14 @@ class MyBookingsScreen extends StatefulWidget {
 class _MyBookingsScreenState extends State<MyBookingsScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
+  bool _isLoading = false;
+  String? _errorMessage;
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 3, vsync: this);
+    _fetchBookings();
   }
 
   @override
@@ -30,87 +34,40 @@ class _MyBookingsScreenState extends State<MyBookingsScreen>
     super.dispose();
   }
 
-  // ── Sample bookings ────────────────────────
-  // Replace with API data later
-  List<UserBooking> _getSampleBookings() {
-    final now = DateTime.now();
+  Future<void> _fetchBookings() async {
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
 
-    return [
-      UserBooking(
-        id: 'BK001',
-        userName: 'રાજેશભાઈ પટેલ',
-        mobileNumber: '+91 98765 43210',
-        eventType: lang('wedding'),
-        eventDate: now.add(const Duration(days: 15)),
-        timeSlot: lang('full_day'),
-        guestCount: 300,
-        status: UserBookingStatus.approved,
-        bookedOn: now.subtract(const Duration(days: 10)),
-      ),
-      UserBooking(
-        id: 'BK002',
-        userName: 'રાજેશભાઈ પટેલ',
-        mobileNumber: '+91 98765 43210',
-        eventType: lang('engagement'),
-        eventDate: now.add(const Duration(days: 30)),
-        timeSlot: lang('evening'),
-        guestCount: 150,
-        status: UserBookingStatus.pending,
-        bookedOn: now.subtract(const Duration(days: 3)),
-        note: 'સાંજે 4 વાગ્યા પછી',
-      ),
-      UserBooking(
-        id: 'BK003',
-        userName: 'રાજેશભાઈ પટેલ',
-        mobileNumber: '+91 98765 43210',
-        eventType: lang('birthday'),
-        eventDate: now.add(const Duration(days: 45)),
-        timeSlot: lang('evening'),
-        guestCount: 80,
-        status: UserBookingStatus.pending,
-        bookedOn: now.subtract(const Duration(days: 1)),
-      ),
-      UserBooking(
-        id: 'BK004',
-        userName: 'રાજેશભાઈ પટેલ',
-        mobileNumber: '+91 98765 43210',
-        eventType: lang('meeting'),
-        eventDate: now.subtract(const Duration(days: 20)),
-        timeSlot: lang('morning'),
-        guestCount: 50,
-        status: UserBookingStatus.completed,
-        bookedOn: now.subtract(const Duration(days: 30)),
-      ),
-      UserBooking(
-        id: 'BK005',
-        userName: 'રાજેશભાઈ પટેલ',
-        mobileNumber: '+91 98765 43210',
-        eventType: lang('religious'),
-        eventDate: now.subtract(const Duration(days: 60)),
-        timeSlot: lang('full_day'),
-        guestCount: 200,
-        status: UserBookingStatus.completed,
-        bookedOn: now.subtract(const Duration(days: 75)),
-      ),
-      UserBooking(
-        id: 'BK006',
-        userName: 'રાજેશભાઈ પટેલ',
-        mobileNumber: '+91 98765 43210',
-        eventType: lang('engagement'),
-        eventDate: now.subtract(const Duration(days: 10)),
-        timeSlot: lang('full_day'),
-        guestCount: 100,
-        status: UserBookingStatus.cancelled,
-        bookedOn: now.subtract(const Duration(days: 25)),
-      ),
-    ];
+    try {
+      await BookingStore.instance.loadBookingsFromApi();
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+      });
+    } on BookingApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _errorMessage = e.message;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _errorMessage = e.toString();
+      });
+    }
   }
 
   /// Navigate to booking details
-  void _openBookingDetails(UserBooking booking) {
-    Navigator.of(context).push(
+  Future<void> _openBookingDetails(UserBooking booking) async {
+    await Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => BookingDetailsScreen(booking: booking)),
     );
+    // Refresh list on return
+    _fetchBookings();
   }
 
   @override
@@ -119,11 +76,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen>
       listenable: BookingStore.instance,
       builder: (context, _) {
         final allBookings = BookingStore.instance.bookings;
-
-        final upcomingBookings = allBookings
-            .where((b) => b.isUpcoming)
-            .toList();
-
+        final upcomingBookings = allBookings.where((b) => b.isUpcoming).toList();
         final pastBookings = allBookings.where((b) => !b.isUpcoming).toList();
 
         return Scaffold(
@@ -131,84 +84,46 @@ class _MyBookingsScreenState extends State<MyBookingsScreen>
           appBar: AppBar(
             title: Text(lang('my_bookings')),
             backgroundColor: AppColors.primary,
+            actions: [
+              IconButton(
+                icon: const Icon(Icons.refresh_rounded),
+                tooltip: 'Refresh',
+                onPressed: _isLoading ? null : _fetchBookings,
+              ),
+            ],
           ),
           body: SafeArea(
             child: Column(
               children: [
-            
                 // ── Tab Bar ──────────────────────
                 _buildTabBar(),
 
                 // ── Tab Content ──────────────────
                 Expanded(
-                  child: TabBarView(
-                    controller: _tabController,
-                    children: [
-                      // All bookings
-                      _buildBookingList(allBookings, lang('no_bookings')),
-                      // Upcoming bookings
-                      _buildBookingList(
-                        upcomingBookings,
-                        lang('no_upcoming_bookings'),
-                      ),
-                      // Past bookings
-                      _buildBookingList(pastBookings, lang('no_past_bookings')),
-                    ],
-                  ),
+                  child: _isLoading && allBookings.isEmpty
+                      ? _buildLoadingState()
+                      : (_errorMessage != null && allBookings.isEmpty)
+                          ? _buildErrorState()
+                          : TabBarView(
+                              controller: _tabController,
+                              children: [
+                                // All bookings
+                                _buildBookingList(allBookings, lang('no_bookings')),
+                                // Upcoming bookings
+                                _buildBookingList(
+                                  upcomingBookings,
+                                  lang('no_upcoming_bookings'),
+                                ),
+                                // Past bookings
+                                _buildBookingList(pastBookings, lang('no_past_bookings')),
+                              ],
+                            ),
                 ),
               ],
             ),
           ),
         );
       },
-    );
-  }
-
-  /// Top bar with title and count
-  Widget _buildTopBar() {
-    final totalBookings = BookingStore.instance.bookings.length;
-
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.pagePadding,
-        vertical: AppSpacing.md,
-      ),
-      decoration: BoxDecoration(
-        color: AppColors.background,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            blurRadius: 4,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(lang('my_bookings'), style: AppTextStyles.sectionTitle),
-          ),
-
-          // Booking count badge
-          Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.md,
-              vertical: AppSpacing.xs,
-            ),
-            decoration: BoxDecoration(
-              color: AppColors.primary.withOpacity(0.1),
-              borderRadius: AppRadius.smallBR,
-            ),
-            child: Text(
-              '$totalBookings',
-              style: AppTextStyles.body.copyWith(
-                color: AppColors.primary,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-        ],
-      ),
     );
   }
 
@@ -235,27 +150,98 @@ class _MyBookingsScreenState extends State<MyBookingsScreen>
     );
   }
 
-  /// List of booking cards
+  /// Loading spinner
+  Widget _buildLoadingState() {
+    return const Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          CircularProgressIndicator(color: AppColors.primary),
+          SizedBox(height: AppSpacing.md),
+          Text(
+            'Loading bookings...',
+            style: TextStyle(color: AppColors.textSecondary),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Error state with retry CTA
+  Widget _buildErrorState() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.xl),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.error_outline_rounded,
+              color: AppColors.error,
+              size: 54,
+            ),
+            const SizedBox(height: AppSpacing.md),
+            Text(
+              'Could not load bookings',
+              style: AppTextStyles.cardTitle,
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              _errorMessage ?? 'Network or server error occurred.',
+              style: AppTextStyles.caption.copyWith(color: AppColors.textSecondary),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            ElevatedButton.icon(
+              onPressed: _fetchBookings,
+              icon: const Icon(Icons.refresh_rounded),
+              label: const Text('Try Again'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primary,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// List of booking cards wrapped with RefreshIndicator
   Widget _buildBookingList(List<UserBooking> bookings, String emptyMessage) {
     if (bookings.isEmpty) {
-      return EmptyBookings(
-        message: emptyMessage,
-        onCreateBooking: () {
-          // Go to calendar tab
-          MainShellState.of(context)?.switchTab(1);
-        },
+      return RefreshIndicator(
+        onRefresh: _fetchBookings,
+        color: AppColors.primary,
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          child: SizedBox(
+            height: MediaQuery.of(context).size.height * 0.65,
+            child: EmptyBookings(
+              message: emptyMessage,
+              onCreateBooking: () {
+                // Go to calendar tab
+                MainShellState.of(context)?.switchTab(1);
+              },
+            ),
+          ),
+        ),
       );
     }
 
-    return ListView.builder(
-      padding: const EdgeInsets.all(AppSpacing.pagePadding),
-      itemCount: bookings.length,
-      itemBuilder: (context, index) {
-        return BookingCard(
-          booking: bookings[index],
-          onTap: () => _openBookingDetails(bookings[index]),
-        );
-      },
+    return RefreshIndicator(
+      onRefresh: _fetchBookings,
+      color: AppColors.primary,
+      child: ListView.builder(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(AppSpacing.pagePadding),
+        itemCount: bookings.length,
+        itemBuilder: (context, index) {
+          return BookingCard(
+            booking: bookings[index],
+            onTap: () => _openBookingDetails(bookings[index]),
+          );
+        },
+      ),
     );
   }
 }

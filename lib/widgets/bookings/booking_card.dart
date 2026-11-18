@@ -110,7 +110,7 @@ class BookingCard extends StatelessWidget {
                         // Booking ID
                         _buildInfoRow(
                           icon: Icons.tag_rounded,
-                          text: '#${booking.id}',
+                          text: booking.displayBookingNumber,
                         ),
                       ],
                     ),

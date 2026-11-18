@@ -36,6 +36,8 @@ class MainShellState extends State<MainShell> {
     _currentIndex = widget.initialTab;
   }
 
+  int get currentIndex => _currentIndex;
+
   // ── Public method to switch tabs ───────────
   // Can be called from child screens using:
   //   MainShell.of(context)?.switchTab(1);

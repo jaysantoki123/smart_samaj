@@ -4,7 +4,9 @@
   "type": "module",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "start": "node index.js",
+    "test": "node --test tests/booking_api.test.js",
+    "seed": "node scripts/seed_demo_data.js"
   },
   "keywords": [],
   "author": "",

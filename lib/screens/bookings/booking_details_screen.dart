@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../core/theme/app_theme.dart';
 import '../../localization/languages/lang.dart';
 import '../../models/booking_model.dart';
+import '../../services/booking_service.dart';
 import '../../widgets/bookings/booking_status_chip.dart';
 import 'payment_screen.dart';
 
@@ -279,7 +280,7 @@ class BookingDetailsScreen extends StatelessWidget {
         _buildDetailRow(
           icon: Icons.tag_rounded,
           label: lang('booking_id'),
-          value: '#${b.id}',
+          value: b.displayBookingNumber,
         ),
         const Divider(height: AppSpacing.xl),
         _buildDetailRow(
@@ -561,16 +562,32 @@ class BookingDetailsScreen extends StatelessWidget {
             ),
           ),
           ElevatedButton(
-            onPressed: () {
+            onPressed: () async {
               Navigator.pop(ctx);
+              final intId = int.tryParse(b.id) ??
+                  int.tryParse(b.id.replaceAll(RegExp(r'[^0-9]'), '')) ??
+                  0;
+
+              if (intId > 0) {
+                try {
+                  await BookingApiService.instance.cancelBooking(intId, 'Cancelled by user');
+                } catch (e) {
+                  debugPrint('API cancel error: $e');
+                }
+              }
+
               BookingStore.instance.updateBookingStatus(b.id, UserBookingStatus.cancelled);
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(lang('booking_cancelled')),
-                  backgroundColor: AppColors.success,
-                ),
-              );
-              Navigator.pop(context);
+              BookingStore.instance.loadBookingsFromApi().catchError((_) => <UserBooking>[]);
+
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(lang('booking_cancelled')),
+                    backgroundColor: AppColors.success,
+                  ),
+                );
+                Navigator.pop(context);
+              }
             },
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.error,

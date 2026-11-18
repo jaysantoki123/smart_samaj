@@ -30,6 +30,7 @@ Booking.belongsTo(HallSection, { foreignKey: 'section_id', as: 'section' });
 EventType.hasMany(Booking, { foreignKey: 'event_type_id' });
 Booking.belongsTo(EventType, { foreignKey: 'event_type_id', as: 'eventType' });
 
+Booking.hasMany(Payment, { foreignKey: 'booking_id', as: 'payments' });
 Booking.hasOne(Payment, { foreignKey: 'booking_id', as: 'payment' });
 Payment.belongsTo(Booking, { foreignKey: 'booking_id', as: 'booking' });
 

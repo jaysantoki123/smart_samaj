@@ -6,11 +6,11 @@ import '../../models/booking_model.dart';
 import '../../utils/calendar_helper.dart';
 import '../../widgets/bookings/form_field_wrapper.dart';
 import '../../widgets/bookings/event_type_selector.dart';
-import '../../screens/bookings/booking_success_screen.dart';
 import '../../screens/bookings/payment_screen.dart';
 import '../../services/booking_service.dart';
 import '../../services/auth_service.dart';
 import '../../models/booking_api_models.dart';
+import '../main_shell.dart';
 
 class BookingFormScreen extends StatefulWidget {
   /// Optional pre-selected date from calendar
@@ -33,7 +33,6 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
   final _noteController = TextEditingController();
 
   // ── State ──────────────────────────────────
-
   BookingEventType? _selectedEventType;
   BookingHallSection? _selectedSection;
 
@@ -45,15 +44,13 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
   bool _isLoadingOptions = true;
   String? _optionsError;
 
-  // Use the actual hall ID from your database.
   final int _hallId = 1;
   DateTime? _fromDate;
   DateTime? _toDate;
   bool _isDateRange = false; // false = single day, true = date range
   String? _selectedTimeSlot;
   bool _isAC = true; // AC preference within the section
-  PaymentOption _selectedPaymentOption =
-      PaymentOption.half; // 50% advance default
+  PaymentOption _selectedPaymentOption = PaymentOption.half; // 50% advance default
   bool _isLoading = false;
   bool _showReview = false;
 
@@ -93,10 +90,9 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
     _fromDate = widget.preSelectedDate;
 
     final user = AuthService.instance.currentUser;
-
     if (user != null) {
       _nameController.text = user.name;
-      _mobileController.text = user.mobileNumber.replaceAll('+91', '').trim();
+      _mobileController.text = user.mobileNumber.replaceAll('+91', '').replaceAll(' ', '').trim();
     }
 
     _loadBookingOptions();
@@ -122,7 +118,7 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
 
       setState(() {
         _isLoadingOptions = false;
-        _optionsError = error.toString();
+        _optionsError = error.toString().replaceFirst('Exception: ', '');
       });
     }
   }
@@ -134,6 +130,13 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
     _guestsController.dispose();
     _noteController.dispose();
     super.dispose();
+  }
+
+  // ── Invalidate Stale Preview on any input change ──
+  void _invalidatePreview() {
+    if (_bookingPreview != null) {
+      _bookingPreview = null;
+    }
   }
 
   // ── Validate All Fields ────────────────────
@@ -153,7 +156,7 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
       setState(() => _eventTypeError = null);
     }
 
-    // Hall part
+    // Hall section
     if (_selectedSection == null) {
       setState(() => _hallPartError = lang('field_required'));
       isValid = false;
@@ -161,9 +164,14 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
       setState(() => _hallPartError = null);
     }
 
+    final today = DateTime(DateTime.now().year, DateTime.now().month, DateTime.now().day);
+
     // From date
     if (_fromDate == null) {
       setState(() => _fromDateError = lang('field_required'));
+      isValid = false;
+    } else if (_fromDate!.isBefore(today)) {
+      setState(() => _fromDateError = lang('select_future_date'));
       isValid = false;
     } else {
       setState(() => _fromDateError = null);
@@ -202,17 +210,73 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
 
   // ── Calculate Total Hall Price ───────────────
   double get _calculatedTotalPrice {
-    return _bookingPreview?.totalAmount ?? 0;
+    return _bookingPreview?.totalAmount ?? 0.0;
+  }
+
+  double get _calculatedAdvancePrice {
+    return _bookingPreview?.advanceAmount ?? (_calculatedTotalPrice * 0.5);
   }
 
   String _formatDateForApi(DateTime date) {
     final year = date.year.toString().padLeft(4, '0');
     final month = date.month.toString().padLeft(2, '0');
     final day = date.day.toString().padLeft(2, '0');
-
     return '$year-$month-$day';
   }
 
+  // ── Review booking action: validates & checks backend preview ──
+  Future<void> _showReviewSheet() async {
+    if (!_validateAll()) return;
+    if (_isLoading) return;
+
+    setState(() => _isLoading = true);
+
+    try {
+      final startDateStr = _formatDateForApi(_fromDate!);
+      final endDateStr = _formatDateForApi(_isDateRange ? _toDate! : _fromDate!);
+
+      final preview = await BookingApiService.instance.previewBooking(
+        hallId: _hallId,
+        sectionId: _selectedSection!.id,
+        bookingDate: startDateStr,
+        endDate: endDateStr,
+        timeSlot: _selectedTimeSlot!,
+      );
+
+      if (!mounted) return;
+
+      if (!preview.isAvailable) {
+        setState(() {
+          _isLoading = false;
+          _bookingPreview = null;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(lang('date_not_available')),
+            backgroundColor: AppColors.error,
+          ),
+        );
+        return;
+      }
+
+      setState(() {
+        _bookingPreview = preview;
+        _isLoading = false;
+        _showReview = true;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(error.toString().replaceFirst('Exception: ', '')),
+          backgroundColor: AppColors.error,
+        ),
+      );
+    }
+  }
+
+  // ── Final booking submission: persists to MySQL & navigates to payment ──
   Future<void> _submitBooking() async {
     if (_isLoading) return;
 
@@ -221,34 +285,42 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
         _fromDate == null ||
         _selectedTimeSlot == null ||
         _bookingPreview == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(lang('field_required')),
+          backgroundColor: AppColors.error,
+        ),
+      );
       return;
     }
 
     setState(() => _isLoading = true);
 
     try {
+      final startDateStr = _formatDateForApi(_fromDate!);
+      final endDateStr = _formatDateForApi(_isDateRange ? _toDate! : _fromDate!);
+
       final result = await BookingApiService.instance.createBooking(
         hallId: _hallId,
         sectionId: _selectedSection!.id,
         eventTypeId: _selectedEventType!.id,
-        bookingDate: _formatDateForApi(_fromDate!),
-        endDate: _formatDateForApi(_isDateRange ? _toDate! : _fromDate!),
+        bookingDate: startDateStr,
+        endDate: endDateStr,
         eventName: _selectedEventType!.name,
         guestCount: int.parse(_guestsController.text.trim()),
         timeSlot: _selectedTimeSlot!,
         isAC: _selectedSection!.hasAC && _isAC,
-        paymentOption: _selectedPaymentOption == PaymentOption.half
-            ? 'half'
-            : 'full',
-        specialNote: _noteController.text.trim().isEmpty
-            ? null
-            : _noteController.text.trim(),
+        paymentOption: _selectedPaymentOption == PaymentOption.half ? 'half' : 'full',
+        specialNote: _noteController.text.trim().isEmpty ? null : _noteController.text.trim(),
       );
 
       if (!mounted) return;
 
+      final bookingId = result['id'].toString();
+      final totalAmt = double.tryParse(result['total_amount']?.toString() ?? '') ?? _bookingPreview!.totalAmount;
+
       final newBooking = UserBooking(
-        id: result['id'].toString(),
+        id: bookingId,
         userName: _nameController.text.trim(),
         mobileNumber: '+91 ${_mobileController.text.trim()}',
         eventType: _selectedEventType!.name,
@@ -260,17 +332,15 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
         guestCount: int.parse(_guestsController.text.trim()),
         status: UserBookingStatus.pending,
         bookedOn: DateTime.now(),
-        note: _noteController.text.trim().isEmpty
-            ? null
-            : _noteController.text.trim(),
-        totalAmount: double.parse(result['total_amount'].toString()),
-        paidAmount: 0,
+        note: _noteController.text.trim().isEmpty ? null : _noteController.text.trim(),
+        totalAmount: totalAmt,
+        paidAmount: 0.0,
         paymentOption: _selectedPaymentOption,
         paymentStage: PaymentStage.unpaid,
       );
 
-      // Do not insert into BookingStore here.
-      // The booking already exists in the backend.
+      // Keep reactive store updated
+      BookingStore.instance.addBooking(newBooking);
 
       setState(() => _isLoading = false);
 
@@ -327,6 +397,7 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
       setState(() {
         _fromDate = picked;
         _fromDateError = null;
+        _invalidatePreview();
         // If toDate is now before fromDate, clear it
         if (_toDate != null && _toDate!.isBefore(picked)) {
           _toDate = null;
@@ -344,6 +415,7 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
       setState(() {
         _toDate = picked;
         _toDateError = null;
+        _invalidatePreview();
       });
     }
   }
@@ -357,18 +429,50 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
     return '${slot['label']} (${slot['time']})';
   }
 
+  void _handleBack() {
+    if (_showReview) {
+      setState(() => _showReview = false);
+      return;
+    }
+
+    if (Navigator.canPop(context)) {
+      Navigator.pop(context);
+    } else {
+      final mainShell = MainShellState.of(context);
+      if (mainShell != null) {
+        mainShell.switchTab(0);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.scaffoldBackground,
-      appBar: AppBar(
-        title: Text(lang('book_community_hall')),
-        leading: IconButton(
-          onPressed: () => Navigator.pop(context),
-          icon: const Icon(Icons.arrow_back_rounded),
+    return WillPopScope(
+      onWillPop: () async {
+        if (_showReview) {
+          setState(() => _showReview = false);
+          return false;
+        }
+        if (!Navigator.canPop(context)) {
+          final mainShell = MainShellState.of(context);
+          if (mainShell != null && mainShell.currentIndex != 0) {
+            mainShell.switchTab(0);
+            return false;
+          }
+        }
+        return true;
+      },
+      child: Scaffold(
+        backgroundColor: AppColors.scaffoldBackground,
+        appBar: AppBar(
+          title: Text(lang('book_community_hall')),
+          leading: IconButton(
+            onPressed: _handleBack,
+            icon: const Icon(Icons.arrow_back_rounded),
+          ),
         ),
+        body: _showReview ? _buildReviewView() : _buildFormView(),
       ),
-      body: _showReview ? _buildReviewView() : _buildFormView(),
     );
   }
 
@@ -474,6 +578,7 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                         setState(() {
                           _selectedEventType = event;
                           _eventTypeError = null;
+                          _invalidatePreview();
                         });
                       },
                     ),
@@ -513,7 +618,6 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                     label: lang('how_many_guests'),
                     icon: Icons.people_rounded,
                     helperText: '${lang('min_guests')} | ${lang('max_guests')}',
-
                     child: TextFormField(
                       controller: _guestsController,
                       keyboardType: TextInputType.number,
@@ -615,7 +719,7 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
               _loadBookingOptions();
             },
             icon: const Icon(Icons.refresh),
-            label: const Text('Retry'),
+            label: Text(lang('retry')),
           ),
         ],
       );
@@ -635,7 +739,7 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                   _selectedSection = section;
                   _hallPartError = null;
                   _isAC = section.hasAC;
-                  _bookingPreview = null;
+                  _invalidatePreview();
                 });
               },
               child: AnimatedContainer(
@@ -643,7 +747,7 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                 padding: const EdgeInsets.all(AppSpacing.lg),
                 decoration: BoxDecoration(
                   color: isSelected
-                      ? AppColors.primary.withOpacity(0.07)
+                      ? AppColors.primary.withValues(alpha: 0.08)
                       : AppColors.background,
                   borderRadius: AppRadius.mediumBR,
                   border: Border.all(
@@ -670,7 +774,7 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                         color: AppColors.surface,
                         borderRadius: AppRadius.smallBR,
                       ),
-                      child: Icon(
+                      child: const Icon(
                         Icons.meeting_room_rounded,
                         color: AppColors.primary,
                       ),
@@ -723,7 +827,11 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
           );
         }),
 
-        if (_sections.isEmpty) const Text('No hall sections available'),
+        if (_sections.isEmpty)
+          Padding(
+            padding: const EdgeInsets.all(8.0),
+            child: Text(lang('no_data'), style: AppTextStyles.caption),
+          ),
 
         if (_hallPartError != null)
           Text(
@@ -747,13 +855,23 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                   label: lang('with_ac'),
                   icon: Icons.ac_unit_rounded,
                   isSelected: _isAC,
-                  onTap: () => setState(() => _isAC = true),
+                  onTap: () {
+                    setState(() {
+                      _isAC = true;
+                      _invalidatePreview();
+                    });
+                  },
                 ),
                 _buildACTab(
                   label: lang('without_ac'),
                   icon: Icons.air_rounded,
                   isSelected: !_isAC,
-                  onTap: () => setState(() => _isAC = false),
+                  onTap: () {
+                    setState(() {
+                      _isAC = false;
+                      _invalidatePreview();
+                    });
+                  },
                 ),
               ],
             ),
@@ -835,6 +953,7 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                     _isDateRange = false;
                     _toDate = null;
                     _toDateError = null;
+                    _invalidatePreview();
                   });
                 },
               ),
@@ -843,7 +962,10 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                 icon: Icons.date_range_rounded,
                 isSelected: _isDateRange,
                 onTap: () {
-                  setState(() => _isDateRange = true);
+                  setState(() {
+                    _isDateRange = true;
+                    _invalidatePreview();
+                  });
                 },
               ),
             ],
@@ -998,8 +1120,7 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              CalendarHelper.getMonthName(date.month) +
-                                  ' ${date.year}',
+                              '${CalendarHelper.getMonthName(date.month)} ${date.year}',
                               style: AppTextStyles.caption,
                             ),
                           ],
@@ -1011,7 +1132,7 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                           ),
                         ),
                 ),
-                Icon(
+                const Icon(
                   Icons.arrow_drop_down_rounded,
                   color: AppColors.textSecondary,
                   size: 28,
@@ -1089,6 +1210,7 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                 setState(() {
                   _selectedTimeSlot = key;
                   _timeSlotError = null;
+                  _invalidatePreview();
                 });
               },
               child: AnimatedContainer(
@@ -1394,7 +1516,7 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                 _reviewRow(
                   Icons.account_balance_wallet_rounded,
                   'Advance amount',
-                  '₹${_bookingPreview!.advanceAmount.toStringAsFixed(0)}',
+                  '₹${_calculatedAdvancePrice.toStringAsFixed(0)}',
                 ),
                 const Divider(height: AppSpacing.xl),
 
@@ -1429,9 +1551,7 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                         color: _selectedPaymentOption == PaymentOption.half
                             ? AppColors.primary
                             : AppColors.border,
-                        width: _selectedPaymentOption == PaymentOption.half
-                            ? 2
-                            : 1,
+                        width: _selectedPaymentOption == PaymentOption.half ? 2 : 1,
                       ),
                     ),
                     child: Row(
@@ -1441,8 +1561,9 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                           value: PaymentOption.half,
                           groupValue: _selectedPaymentOption,
                           onChanged: (val) {
-                            if (val != null)
+                            if (val != null) {
                               setState(() => _selectedPaymentOption = val);
+                            }
                           },
                           activeColor: AppColors.primary,
                         ),
@@ -1451,8 +1572,7 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                 children: [
                                   Text(
                                     lang('pay_first_half'),
@@ -1462,7 +1582,7 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                                     ),
                                   ),
                                   Text(
-                                    '₹${(_calculatedTotalPrice / 2).toStringAsFixed(0)}',
+                                    '₹${_calculatedAdvancePrice.toStringAsFixed(0)}',
                                     style: AppTextStyles.body.copyWith(
                                       fontWeight: FontWeight.bold,
                                     ),
@@ -1503,9 +1623,7 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                         color: _selectedPaymentOption == PaymentOption.full
                             ? AppColors.primary
                             : AppColors.border,
-                        width: _selectedPaymentOption == PaymentOption.full
-                            ? 2
-                            : 1,
+                        width: _selectedPaymentOption == PaymentOption.full ? 2 : 1,
                       ),
                     ),
                     child: Row(
@@ -1515,8 +1633,9 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                           value: PaymentOption.full,
                           groupValue: _selectedPaymentOption,
                           onChanged: (val) {
-                            if (val != null)
+                            if (val != null) {
                               setState(() => _selectedPaymentOption = val);
+                            }
                           },
                           activeColor: AppColors.primary,
                         ),
@@ -1525,8 +1644,7 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                 children: [
                                   Text(
                                     lang('pay_full'),

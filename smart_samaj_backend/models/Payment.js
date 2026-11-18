@@ -23,6 +23,10 @@ const Payment = sequelize.define('Payment', {
     type: DataTypes.STRING(50),
     defaultValue: 'UPI'
   },
+  payment_stage: {
+    type: DataTypes.ENUM('first_half', 'second_half', 'full'),
+    defaultValue: 'first_half'
+  },
   utr_number: {
     type: DataTypes.STRING(100),
     allowNull: false

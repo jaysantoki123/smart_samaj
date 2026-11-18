@@ -1,4 +1,3 @@
-
 class BookingEventType {
   final int id;
   final String name;
@@ -41,11 +40,10 @@ class BookingHallSection {
   factory BookingHallSection.fromJson(Map<String, dynamic> json) {
     return BookingHallSection(
       id: int.parse(json['id'].toString()),
-      hallId: int.parse(json['hall_id'].toString()),
+      hallId: int.tryParse(json['hall_id']?.toString() ?? '') ?? 1,
       name: json['name']?.toString() ?? '',
-      capacity: int.tryParse(json['capacity'].toString()) ?? 0,
-      pricePerDay:
-          double.tryParse(json['price_per_day'].toString()) ?? 0,
+      capacity: int.tryParse(json['capacity']?.toString() ?? '') ?? 0,
+      pricePerDay: double.tryParse(json['price_per_day']?.toString() ?? '') ?? 0.0,
       hasAC: json['has_ac'] == true ||
           json['has_ac'] == 1 ||
           json['has_ac']?.toString() == '1',
@@ -64,6 +62,7 @@ class BookingPreview {
   final bool isAvailable;
   final double totalAmount;
   final double advanceAmount;
+  final double fullAmount;
 
   const BookingPreview({
     required this.sectionId,
@@ -75,21 +74,54 @@ class BookingPreview {
     required this.isAvailable,
     required this.totalAmount,
     required this.advanceAmount,
+    required this.fullAmount,
   });
 
   factory BookingPreview.fromJson(Map<String, dynamic> json) {
+    final total = double.tryParse(json['total_amount']?.toString() ?? '') ?? 0.0;
+    final advance = double.tryParse(json['advance_amount']?.toString() ?? '') ?? (total * 0.5);
+    final full = double.tryParse(json['full_amount']?.toString() ?? '') ?? total;
+
     return BookingPreview(
-      sectionId: int.parse(json['section_id'].toString()),
+      sectionId: int.tryParse(json['section_id']?.toString() ?? '') ?? 0,
       sectionName: json['section_name']?.toString() ?? '',
-      bookingDate: json['booking_date'].toString(),
-      endDate: json['end_date'].toString(),
-      timeSlot: json['time_slot'].toString(),
-      days: int.tryParse(json['days'].toString()) ?? 1,
+      bookingDate: json['booking_date']?.toString() ?? '',
+      endDate: json['end_date']?.toString() ?? json['booking_date']?.toString() ?? '',
+      timeSlot: json['time_slot']?.toString() ?? 'full_day',
+      days: int.tryParse(json['days']?.toString() ?? '') ?? 1,
       isAvailable: json['is_available'] == true,
-      totalAmount:
-          double.tryParse(json['total_amount'].toString()) ?? 0,
-      advanceAmount:
-          double.tryParse(json['advance_amount'].toString()) ?? 0,
+      totalAmount: total,
+      advanceAmount: advance,
+      fullAmount: full,
+    );
+  }
+}
+
+class BookingCreationResponse {
+  final int id;
+  final String bookingNumber;
+  final String status;
+  final double totalAmount;
+  final double advanceAmount;
+  final String paymentOption;
+
+  const BookingCreationResponse({
+    required this.id,
+    required this.bookingNumber,
+    required this.status,
+    required this.totalAmount,
+    required this.advanceAmount,
+    required this.paymentOption,
+  });
+
+  factory BookingCreationResponse.fromJson(Map<String, dynamic> json) {
+    return BookingCreationResponse(
+      id: int.parse(json['id'].toString()),
+      bookingNumber: json['booking_number']?.toString() ?? '',
+      status: json['status']?.toString() ?? 'pending',
+      totalAmount: double.tryParse(json['total_amount']?.toString() ?? '') ?? 0.0,
+      advanceAmount: double.tryParse(json['advance_amount']?.toString() ?? '') ?? 0.0,
+      paymentOption: json['payment_option']?.toString() ?? 'half',
     );
   }
 }

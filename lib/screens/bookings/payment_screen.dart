@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../../core/theme/app_theme.dart';
 import '../../localization/languages/lang.dart';
 import '../../models/booking_model.dart';
+import '../../services/booking_service.dart';
 import 'booking_success_screen.dart';
 
 class PaymentScreen extends StatefulWidget {
@@ -75,56 +76,109 @@ class _PaymentScreenState extends State<PaymentScreen> {
   Future<void> _submitPayment() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
 
-    setState(() => _isLoading = true);
-
-    await Future.delayed(const Duration(seconds: 1));
-
-    if (!mounted) return;
-
     final utr = _utrController.text.trim();
-
-    if (widget.isSecondHalf) {
-      BookingStore.instance.updateSecondHalfPayment(
-        bookingId: widget.booking.id,
-        txnId: utr,
-        amountPaid: _amountToPay,
-      );
-    } else {
-      BookingStore.instance.updateFirstHalfPayment(
-        bookingId: widget.booking.id,
-        txnId: utr,
-        amountPaid: _amountToPay,
-        isFullPayment: widget.booking.paymentOption == PaymentOption.full,
-      );
-    }
-
-    setState(() => _isLoading = false);
-
-    if (widget.isSecondHalf) {
+    if (utr.length != 12) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(lang('payment_success')),
-          backgroundColor: AppColors.success,
+          content: Text(lang('utr_required')),
+          backgroundColor: AppColors.error,
         ),
       );
-      Navigator.of(context).pop();
-    } else {
-      Navigator.of(context).pushReplacement(
-        MaterialPageRoute(
-          builder: (_) => BookingSuccessScreen(
-            bookingId: widget.booking.id,
-            eventType: widget.booking.eventType,
-            eventDate: widget.booking.eventDate,
-            endDate: widget.booking.endDate,
-            timeSlot: widget.booking.timeSlot,
-            guestCount: widget.booking.guestCount,
-            hallPart: widget.booking.hallPart,
-            isAC: widget.booking.isAC,
-            paidAmount: _amountToPay,
-            remainingAmount: _remainingAfterPayment,
-            utrNumber: utr,
-            isHalfPaid: widget.booking.paymentOption == PaymentOption.half,
+      return;
+    }
+
+    final intId = int.tryParse(widget.booking.id) ??
+        int.tryParse(widget.booking.id.replaceAll(RegExp(r'[^0-9]'), '')) ??
+        0;
+
+    if (intId <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Invalid booking ID for payment submission'),
+          backgroundColor: AppColors.error,
+        ),
+      );
+      return;
+    }
+
+    setState(() => _isLoading = true);
+
+    try {
+      await BookingApiService.instance.submitPayment(
+        bookingId: intId,
+        utrNumber: utr,
+        amount: _amountToPay,
+      );
+
+      if (!mounted) return;
+
+      // Update local store for instant UI consistency
+      if (widget.isSecondHalf) {
+        BookingStore.instance.updateSecondHalfPayment(
+          bookingId: widget.booking.id,
+          txnId: utr,
+          amountPaid: _amountToPay,
+        );
+      } else {
+        BookingStore.instance.updateFirstHalfPayment(
+          bookingId: widget.booking.id,
+          txnId: utr,
+          amountPaid: _amountToPay,
+          isFullPayment: widget.booking.paymentOption == PaymentOption.full,
+        );
+      }
+
+      // Background reload from API
+      BookingStore.instance.loadBookingsFromApi().catchError((_) => <UserBooking>[]);
+
+      setState(() => _isLoading = false);
+
+      if (widget.isSecondHalf) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(lang('payment_success')),
+            backgroundColor: AppColors.success,
           ),
+        );
+        Navigator.of(context).pop(true);
+      } else {
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute(
+            builder: (_) => BookingSuccessScreen(
+              bookingId: widget.booking.displayBookingNumber,
+              eventType: widget.booking.eventType,
+              eventDate: widget.booking.eventDate,
+              endDate: widget.booking.endDate,
+              timeSlot: widget.booking.timeSlot,
+              guestCount: widget.booking.guestCount,
+              hallPart: widget.booking.hallPart,
+              isAC: widget.booking.isAC,
+              paidAmount: _amountToPay,
+              remainingAmount: _remainingAfterPayment,
+              utrNumber: utr,
+              isHalfPaid: widget.booking.paymentOption == PaymentOption.half,
+            ),
+          ),
+        );
+      }
+    } on BookingApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.message),
+          backgroundColor: AppColors.error,
+          duration: const Duration(seconds: 4),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Payment failed: $e'),
+          backgroundColor: AppColors.error,
+          duration: const Duration(seconds: 4),
         ),
       );
     }
@@ -227,7 +281,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: Text(
-                  '#${widget.booking.id}',
+                  widget.booking.displayBookingNumber,
                   style: AppTextStyles.caption.copyWith(
                     color: Colors.white,
                     fontWeight: FontWeight.bold,
@@ -408,6 +462,32 @@ class _PaymentScreenState extends State<PaymentScreen> {
             label: Text(lang('open_upi_app')),
             style: OutlinedButton.styleFrom(
               minimumSize: const Size(double.infinity, 44),
+            ),
+          ),
+
+          const SizedBox(height: AppSpacing.sm),
+
+          // Demo Mode Helper Info
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: AppColors.primary.withOpacity(0.08),
+              borderRadius: AppRadius.smallBR,
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.info_outline_rounded, size: 16, color: AppColors.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Demo Mode: Scan to pay or use any UPI app, then enter the 12-digit UTR below.',
+                    style: AppTextStyles.caption.copyWith(
+                      color: AppColors.textPrimary,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ],

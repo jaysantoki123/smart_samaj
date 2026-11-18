@@ -55,17 +55,24 @@ app.use('/api/admin', adminRoutes);
 app.use(errorHandler);
 
 // Start Server
-app.listen(PORT, async () => {
-  try {
-    await sequelize.authenticate();
-    console.log('Database connected successfully via Sequelize.');
-    await sequelize.sync({ alter: true });
-    console.log('Database tables synchronized successfully.');
-  } catch (err) {
-    console.error('Unable to connect to database:', err.message);
-  }
-  console.log(`=================================`);
-  console.log(`SamajSetu API Server running on port ${PORT}`);
-  console.log(`Health Check: http://localhost:${PORT}/api/health`);
-  console.log(`=================================`);
-});
+let server = null;
+if (process.env.NODE_ENV !== 'test' && !process.argv.includes('--test')) {
+  server = app.listen(PORT, async () => {
+    try {
+      await sequelize.authenticate();
+      console.log('Database connected successfully via Sequelize.');
+      if (process.env.DB_SYNC === 'true') {
+        await sequelize.sync({ alter: true });
+        console.log('Database tables synchronized successfully.');
+      }
+    } catch (err) {
+      console.error('Unable to connect to database:', err.message);
+    }
+    console.log(`=================================`);
+    console.log(`SamajSetu API Server running on port ${PORT}`);
+    console.log(`Health Check: http://localhost:${PORT}/api/health`);
+    console.log(`=================================`);
+  });
+}
+
+export { app, server };

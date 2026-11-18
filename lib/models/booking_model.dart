@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../core/theme/app_theme.dart';
 import '../localization/languages/lang.dart';
+import '../services/booking_service.dart';
 
 /// Status of a calendar date
 enum BookingStatus { available, booked, pending }
@@ -61,6 +62,7 @@ class DateBookingInfo {
 /// Model for user's own booking with full payment support
 class UserBooking {
   final String id;
+  final String? bookingNumber;
   final String userName;
   final String mobileNumber;
   final String eventType;
@@ -79,7 +81,7 @@ class UserBooking {
   final double paidAmount;
   final PaymentOption paymentOption;
   final PaymentStage paymentStage;
-  
+
   // 1st Half Payment Details
   final String? firstHalfTxnId;
   final DateTime? firstHalfPaidAt;
@@ -92,6 +94,7 @@ class UserBooking {
 
   const UserBooking({
     required this.id,
+    this.bookingNumber,
     required this.userName,
     required this.mobileNumber,
     required this.eventType,
@@ -116,8 +119,172 @@ class UserBooking {
     this.secondHalfStatus = PaymentVerificationStatus.none,
   });
 
+  factory UserBooking.fromApi(Map<String, dynamic> json) {
+    DateTime parseDate(dynamic d, [DateTime? fallback]) {
+      if (d == null) return fallback ?? DateTime.now();
+      try {
+        return DateTime.parse(d.toString());
+      } catch (_) {
+        return fallback ?? DateTime.now();
+      }
+    }
+
+    final id = json['id']?.toString() ?? '';
+    final bookingNumber = json['booking_number']?.toString();
+    final userName = json['user'] is Map && json['user']['name'] != null
+        ? json['user']['name'].toString()
+        : (json['user_name']?.toString() ?? 'Samaj Member');
+    final mobile = json['user'] is Map && json['user']['mobile_number'] != null
+        ? json['user']['mobile_number'].toString()
+        : (json['mobile_number']?.toString() ?? '');
+
+    final eventType = json['event_type_name']?.toString() ??
+        (json['eventType'] is Map ? json['eventType']['name']?.toString() : null) ??
+        json['event_name']?.toString() ??
+        'Event';
+
+    final eventDate = parseDate(json['booking_date']);
+    final endDate = json['end_date'] != null && json['end_date'].toString().isNotEmpty
+        ? parseDate(json['end_date'])
+        : null;
+
+    final rawSlot = json['time_slot']?.toString().toLowerCase() ?? 'full_day';
+    String timeSlot = 'Full Day';
+    if (rawSlot == 'morning') {
+      timeSlot = 'Morning (8:00 AM - 2:00 PM)';
+    } else if (rawSlot == 'evening') {
+      timeSlot = 'Evening (4:00 PM - 10:00 PM)';
+    } else {
+      timeSlot = 'Full Day (8:00 AM - 10:00 PM)';
+    }
+
+    final hallPart = json['section_name']?.toString() ??
+        (json['section'] is Map ? json['section']['name']?.toString() : null) ??
+        'Main Hall';
+
+    final isAC = json['is_ac'] == true ||
+        json['is_ac'] == 1 ||
+        json['is_ac']?.toString() == '1' ||
+        json['is_ac']?.toString() == 'true';
+
+    final guestCount = int.tryParse(json['guest_count']?.toString() ?? '') ?? 50;
+
+    final rawStatus = json['status']?.toString().toLowerCase() ?? 'pending';
+    UserBookingStatus status = UserBookingStatus.pending;
+    if (rawStatus == 'approved' || rawStatus == 'confirmed') {
+      status = UserBookingStatus.approved;
+    } else if (rawStatus == 'rejected') {
+      status = UserBookingStatus.rejected;
+    } else if (rawStatus == 'cancelled') {
+      status = UserBookingStatus.cancelled;
+    } else if (rawStatus == 'completed') {
+      status = UserBookingStatus.completed;
+    }
+
+    final bookedOn = parseDate(json['created_at']);
+    final note = json['special_note']?.toString();
+
+    final totalAmount = double.tryParse(json['total_amount']?.toString() ?? '') ?? 0.0;
+
+    final rawOption = json['payment_option']?.toString().toLowerCase() ?? 'half';
+    final paymentOption = rawOption == 'full' ? PaymentOption.full : PaymentOption.half;
+
+    // Payments parsing
+    List<dynamic> paymentsList = [];
+    if (json['payments'] is List) {
+      paymentsList = json['payments'] as List;
+    } else if (json['payment'] is Map) {
+      paymentsList = [json['payment']];
+    }
+
+    double paidAmount = 0.0;
+    String? firstTxn;
+    DateTime? firstPaidAt;
+    PaymentVerificationStatus firstStatus = PaymentVerificationStatus.none;
+
+    String? secondTxn;
+    DateTime? secondPaidAt;
+    PaymentVerificationStatus secondStatus = PaymentVerificationStatus.none;
+
+    for (final p in paymentsList) {
+      if (p is! Map) continue;
+      final pMap = Map<String, dynamic>.from(p);
+      final pAmount = double.tryParse(pMap['amount']?.toString() ?? '') ?? 0.0;
+      final pStage = pMap['payment_stage']?.toString();
+      final pStatusRaw = pMap['status']?.toString().toLowerCase();
+
+      PaymentVerificationStatus vStatus = PaymentVerificationStatus.pending;
+      if (pStatusRaw == 'verified') {
+        vStatus = PaymentVerificationStatus.verified;
+        paidAmount += pAmount;
+      } else if (pStatusRaw == 'rejected') {
+        vStatus = PaymentVerificationStatus.rejected;
+      } else {
+        vStatus = PaymentVerificationStatus.pending;
+      }
+
+      final txn = pMap['utr_number']?.toString();
+      final paidAt = parseDate(pMap['created_at']);
+
+      if (pStage == 'second_half') {
+        secondTxn = txn;
+        secondPaidAt = paidAt;
+        secondStatus = vStatus;
+      } else {
+        firstTxn = txn;
+        firstPaidAt = paidAt;
+        firstStatus = vStatus;
+      }
+    }
+
+    if (json.containsKey('paid_amount') && json['paid_amount'] != null) {
+      final overridePaid = double.tryParse(json['paid_amount'].toString());
+      if (overridePaid != null && overridePaid > paidAmount) {
+        paidAmount = overridePaid;
+      }
+    }
+
+    PaymentStage stage = PaymentStage.unpaid;
+    if (paidAmount >= totalAmount && totalAmount > 0) {
+      stage = PaymentStage.fullyPaid;
+    } else if (paidAmount > 0) {
+      stage = PaymentStage.firstHalfPaid;
+    }
+
+    return UserBooking(
+      id: id,
+      bookingNumber: bookingNumber,
+      userName: userName,
+      mobileNumber: mobile,
+      eventType: eventType,
+      eventDate: eventDate,
+      endDate: endDate,
+      timeSlot: timeSlot,
+      hallPart: hallPart,
+      isAC: isAC,
+      guestCount: guestCount,
+      status: status,
+      bookedOn: bookedOn,
+      note: note,
+      totalAmount: totalAmount,
+      paidAmount: paidAmount,
+      paymentOption: paymentOption,
+      paymentStage: stage,
+      firstHalfTxnId: firstTxn,
+      firstHalfPaidAt: firstPaidAt,
+      firstHalfStatus: firstStatus,
+      secondHalfTxnId: secondTxn,
+      secondHalfPaidAt: secondPaidAt,
+      secondHalfStatus: secondStatus,
+    );
+  }
+
   /// Calculate remaining unpaid balance
   double get remainingAmount => (totalAmount - paidAmount).clamp(0.0, totalAmount);
+
+  /// Formatted booking reference display
+  String get displayBookingNumber =>
+      (bookingNumber != null && bookingNumber!.isNotEmpty) ? bookingNumber! : '#$id';
 
   /// Check if second half payment is currently due/eligible
   bool get canPaySecondHalf {
@@ -301,6 +468,25 @@ class BookingStore extends ChangeNotifier {
   List<UserBooking> get bookings => List.unmodifiable(_bookings);
   List<UserBooking> get userBookings => List.unmodifiable(_bookings);
 
+  /// Overwrite local cache with server data
+  void setBookings(List<UserBooking> list) {
+    _bookings = List.from(list);
+    notifyListeners();
+  }
+
+  /// Fetch bookings from backend and update store
+  Future<List<UserBooking>> loadBookingsFromApi() async {
+    try {
+      final rows = await BookingApiService.instance.fetchMyBookings();
+      final mapped = rows.map((r) => UserBooking.fromApi(r)).toList();
+      setBookings(mapped);
+      return mapped;
+    } catch (e) {
+      // Keep existing memory items on error
+      rethrow;
+    }
+  }
+
   /// Generates a map of day -> DateBookingInfo for the given year and month
   Map<int, DateBookingInfo> getBookingsForMonth(int year, int month) {
     final Map<int, DateBookingInfo> map = {};
@@ -341,97 +527,12 @@ class BookingStore extends ChangeNotifier {
   }
 
   void _initDefaultBookings() {
-    final now = DateTime.now();
-    _bookings = [
-      UserBooking(
-        id: 'BK001',
-        userName: 'રાજેશભાઈ પટેલ',
-        mobileNumber: '+91 98765 43210',
-        eventType: 'Wedding',
-        eventDate: now.add(const Duration(days: 15)),
-        timeSlot: 'Full Day',
-        hallPart: 'Part A (Main Hall)',
-        isAC: true,
-        guestCount: 300,
-        status: UserBookingStatus.approved,
-        bookedOn: now.subtract(const Duration(days: 10)),
-        totalAmount: 12000.0,
-        paidAmount: 6000.0,
-        paymentOption: PaymentOption.half,
-        paymentStage: PaymentStage.firstHalfPaid,
-        firstHalfTxnId: '987654321012',
-        firstHalfPaidAt: now.subtract(const Duration(days: 10)),
-        firstHalfStatus: PaymentVerificationStatus.verified,
-      ),
-      UserBooking(
-        id: 'BK002',
-        userName: 'રાજેશભાઈ પટેલ',
-        mobileNumber: '+91 98765 43210',
-        eventType: 'Engagement',
-        eventDate: now.add(const Duration(days: 30)),
-        timeSlot: 'Evening',
-        hallPart: 'Part B (Side Hall)',
-        isAC: false,
-        guestCount: 150,
-        status: UserBookingStatus.pending,
-        bookedOn: now.subtract(const Duration(days: 3)),
-        note: 'સાંજે 4 વાગ્યા પછી',
-        totalAmount: 8000.0,
-        paidAmount: 4000.0,
-        paymentOption: PaymentOption.half,
-        paymentStage: PaymentStage.firstHalfPaid,
-        firstHalfTxnId: '123456789012',
-        firstHalfPaidAt: now.subtract(const Duration(days: 3)),
-        firstHalfStatus: PaymentVerificationStatus.pending,
-      ),
-      UserBooking(
-        id: 'BK003',
-        userName: 'રાજેશભાઈ પટેલ',
-        mobileNumber: '+91 98765 43210',
-        eventType: 'Birthday Party',
-        eventDate: now.add(const Duration(days: 45)),
-        timeSlot: 'Evening',
-        hallPart: 'Part B (Side Hall)',
-        isAC: true,
-        guestCount: 80,
-        status: UserBookingStatus.pending,
-        bookedOn: now.subtract(const Duration(days: 1)),
-        totalAmount: 7000.0,
-        paidAmount: 7000.0,
-        paymentOption: PaymentOption.full,
-        paymentStage: PaymentStage.fullyPaid,
-        firstHalfTxnId: '556677889900',
-        firstHalfPaidAt: now.subtract(const Duration(days: 1)),
-        firstHalfStatus: PaymentVerificationStatus.verified,
-      ),
-      UserBooking(
-        id: 'BK004',
-        userName: 'રાજેશભાઈ પટેલ',
-        mobileNumber: '+91 98765 43210',
-        eventType: 'Community Meeting',
-        eventDate: now.subtract(const Duration(days: 20)),
-        timeSlot: 'Morning',
-        hallPart: 'Part A (Main Hall)',
-        isAC: false,
-        guestCount: 50,
-        status: UserBookingStatus.completed,
-        bookedOn: now.subtract(const Duration(days: 30)),
-        totalAmount: 6000.0,
-        paidAmount: 6000.0,
-        paymentOption: PaymentOption.half,
-        paymentStage: PaymentStage.fullyPaid,
-        firstHalfTxnId: '112233445566',
-        firstHalfPaidAt: now.subtract(const Duration(days: 30)),
-        firstHalfStatus: PaymentVerificationStatus.verified,
-        secondHalfTxnId: '998877665544',
-        secondHalfPaidAt: now.subtract(const Duration(days: 19)),
-        secondHalfStatus: PaymentVerificationStatus.verified,
-      ),
-    ];
+    _bookings = [];
   }
 
   /// Add a new booking
   void addBooking(UserBooking booking) {
+    _bookings.removeWhere((b) => b.id == booking.id);
     _bookings.insert(0, booking);
     notifyListeners();
   }

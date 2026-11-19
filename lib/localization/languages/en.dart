@@ -129,6 +129,13 @@ const Map<String, String> en = {
   'evening': 'Evening',
   'full_day': 'Full Day',
   'half_day': 'Half Day',
+  'partial': 'Partially Booked',
+  'sections_status': 'Sections Availability',
+  'section_available': 'Available',
+  'section_booked': 'Booked',
+  'all_sections_available': 'All sections are available',
+  'partially_booked': 'Some sections are booked',
+  'all_sections_booked': 'All sections are booked',
 
   // ── Months ─────────────────────────────────
   'january': 'January',

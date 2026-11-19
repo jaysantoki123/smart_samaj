@@ -4,7 +4,7 @@ import '../localization/languages/lang.dart';
 import '../services/booking_service.dart';
 
 /// Status of a calendar date
-enum BookingStatus { available, booked, pending }
+enum BookingStatus { available, booked, pending, partial }
 
 /// Status of a user's booking request
 enum UserBookingStatus { pending, approved, rejected, cancelled, completed }
@@ -26,6 +26,9 @@ class DateBookingInfo {
   final String? eventType;
   final String? timeSlot;
   final String? contactNumber;
+  final int totalSections;
+  final int bookedSections;
+  final int availableSections;
 
   const DateBookingInfo({
     required this.date,
@@ -34,6 +37,9 @@ class DateBookingInfo {
     this.eventType,
     this.timeSlot,
     this.contactNumber,
+    this.totalSections = 0,
+    this.bookedSections = 0,
+    this.availableSections = 0,
   });
 
   Color get statusColor {
@@ -43,6 +49,7 @@ class DateBookingInfo {
       case BookingStatus.booked:
         return AppColors.booked;
       case BookingStatus.pending:
+      case BookingStatus.partial:
         return AppColors.pending;
     }
   }
@@ -54,6 +61,7 @@ class DateBookingInfo {
       case BookingStatus.booked:
         return Icons.event_busy_rounded;
       case BookingStatus.pending:
+      case BookingStatus.partial:
         return Icons.pending_actions_rounded;
     }
   }
@@ -138,13 +146,17 @@ class UserBooking {
         ? json['user']['mobile_number'].toString()
         : (json['mobile_number']?.toString() ?? '');
 
-    final eventType = json['event_type_name']?.toString() ??
-        (json['eventType'] is Map ? json['eventType']['name']?.toString() : null) ??
+    final eventType =
+        json['event_type_name']?.toString() ??
+        (json['eventType'] is Map
+            ? json['eventType']['name']?.toString()
+            : null) ??
         json['event_name']?.toString() ??
         'Event';
 
     final eventDate = parseDate(json['booking_date']);
-    final endDate = json['end_date'] != null && json['end_date'].toString().isNotEmpty
+    final endDate =
+        json['end_date'] != null && json['end_date'].toString().isNotEmpty
         ? parseDate(json['end_date'])
         : null;
 
@@ -158,16 +170,19 @@ class UserBooking {
       timeSlot = 'Full Day (8:00 AM - 10:00 PM)';
     }
 
-    final hallPart = json['section_name']?.toString() ??
+    final hallPart =
+        json['section_name']?.toString() ??
         (json['section'] is Map ? json['section']['name']?.toString() : null) ??
         'Main Hall';
 
-    final isAC = json['is_ac'] == true ||
+    final isAC =
+        json['is_ac'] == true ||
         json['is_ac'] == 1 ||
         json['is_ac']?.toString() == '1' ||
         json['is_ac']?.toString() == 'true';
 
-    final guestCount = int.tryParse(json['guest_count']?.toString() ?? '') ?? 50;
+    final guestCount =
+        int.tryParse(json['guest_count']?.toString() ?? '') ?? 50;
 
     final rawStatus = json['status']?.toString().toLowerCase() ?? 'pending';
     UserBookingStatus status = UserBookingStatus.pending;
@@ -184,10 +199,14 @@ class UserBooking {
     final bookedOn = parseDate(json['created_at']);
     final note = json['special_note']?.toString();
 
-    final totalAmount = double.tryParse(json['total_amount']?.toString() ?? '') ?? 0.0;
+    final totalAmount =
+        double.tryParse(json['total_amount']?.toString() ?? '') ?? 0.0;
 
-    final rawOption = json['payment_option']?.toString().toLowerCase() ?? 'half';
-    final paymentOption = rawOption == 'full' ? PaymentOption.full : PaymentOption.half;
+    final rawOption =
+        json['payment_option']?.toString().toLowerCase() ?? 'half';
+    final paymentOption = rawOption == 'full'
+        ? PaymentOption.full
+        : PaymentOption.half;
 
     // Payments parsing
     List<dynamic> paymentsList = [];
@@ -280,15 +299,19 @@ class UserBooking {
   }
 
   /// Calculate remaining unpaid balance
-  double get remainingAmount => (totalAmount - paidAmount).clamp(0.0, totalAmount);
+  double get remainingAmount =>
+      (totalAmount - paidAmount).clamp(0.0, totalAmount);
 
   /// Formatted booking reference display
   String get displayBookingNumber =>
-      (bookingNumber != null && bookingNumber!.isNotEmpty) ? bookingNumber! : '#$id';
+      (bookingNumber != null && bookingNumber!.isNotEmpty)
+      ? bookingNumber!
+      : '#$id';
 
   /// Check if second half payment is currently due/eligible
   bool get canPaySecondHalf {
-    return (paymentOption == PaymentOption.half || paymentStage == PaymentStage.firstHalfPaid) &&
+    return (paymentOption == PaymentOption.half ||
+            paymentStage == PaymentStage.firstHalfPaid) &&
         paymentStage != PaymentStage.fullyPaid &&
         remainingAmount > 0 &&
         status != UserBookingStatus.cancelled &&
@@ -384,11 +407,13 @@ class UserBooking {
 
   /// Format date as DD/MM/YYYY
   String get formattedEventDate {
-    final startStr = '${eventDate.day.toString().padLeft(2, '0')}/'
+    final startStr =
+        '${eventDate.day.toString().padLeft(2, '0')}/'
         '${eventDate.month.toString().padLeft(2, '0')}/'
         '${eventDate.year}';
     if (endDate != null) {
-      final endStr = '${endDate!.day.toString().padLeft(2, '0')}/'
+      final endStr =
+          '${endDate!.day.toString().padLeft(2, '0')}/'
           '${endDate!.month.toString().padLeft(2, '0')}/'
           '${endDate!.year}';
       return '$startStr → $endStr';
@@ -505,7 +530,8 @@ class BookingStore extends ChangeNotifier {
 
       while (!current.isAfter(last)) {
         if (current.year == year && current.month == month) {
-          final bStatus = (booking.status == UserBookingStatus.approved ||
+          final bStatus =
+              (booking.status == UserBookingStatus.approved ||
                   booking.status == UserBookingStatus.completed)
               ? BookingStatus.booked
               : BookingStatus.pending;
@@ -553,7 +579,9 @@ class BookingStore extends ChangeNotifier {
     _bookings[idx] = existing.copyWith(
       paidAmount: amountPaid,
       paymentOption: isFullPayment ? PaymentOption.full : PaymentOption.half,
-      paymentStage: isFullPayment ? PaymentStage.fullyPaid : PaymentStage.firstHalfPaid,
+      paymentStage: isFullPayment
+          ? PaymentStage.fullyPaid
+          : PaymentStage.firstHalfPaid,
       firstHalfTxnId: txnId,
       firstHalfPaidAt: now,
       firstHalfStatus: PaymentVerificationStatus.pending,

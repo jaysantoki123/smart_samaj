@@ -112,6 +112,7 @@ const Map<String, String> gu = {
   'call': 'કૉલ કરો',
   'share': 'શેર કરો',
 
+  // ── Calendar Screen ────────────────────────
   'availability_calendar': 'ઉપલબ્ધતા કેલેન્ડર',
   'select_month': 'મહિનો પસંદ કરો',
   'today': 'આજે',
@@ -126,6 +127,13 @@ const Map<String, String> gu = {
   'evening': 'સાંજ',
   'full_day': 'આખો દિવસ',
   'half_day': 'અડધો દિવસ',
+  'partial': 'અંશતઃ બુક',
+  'sections_status': 'વિભાગોની ઉપલબ્ધતા',
+  'section_available': 'ઉપલબ્ધ',
+  'section_booked': 'બુક થયેલ',
+  'all_sections_available': 'બધા વિભાગો ઉપલબ્ધ છે',
+  'partially_booked': 'અમુક વિભાગો બુક થયેલ છે',
+  'all_sections_booked': 'બધા વિભાગો બુક થયેલ છે',
 
   // ── Months ─────────────────────────────────
   'january': 'જાન્યુઆરી',

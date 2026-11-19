@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 
-
 import '../../core/theme/app_theme.dart';
 import '../../localization/languages/lang.dart';
+import '../../models/booking_api_models.dart';
 import '../../models/booking_model.dart';
+import '../../services/booking_service.dart';
 import '../../utils/calendar_helper.dart';
 
-class DateDetailSheet extends StatelessWidget {
+class DateDetailSheet extends StatefulWidget {
   final DateTime date;
   final DateBookingInfo? bookingInfo;
   final VoidCallback onBookTap;
@@ -18,21 +19,67 @@ class DateDetailSheet extends StatelessWidget {
     required this.onBookTap,
   });
 
-  
+  @override
+  State<DateDetailSheet> createState() => _DateDetailSheetState();
+}
+
+class _DateDetailSheetState extends State<DateDetailSheet> {
+  bool _isLoadingSections = true;
+  List<DateSectionDetail> _sections = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchSections();
+  }
+
+  Future<void> _fetchSections() async {
+    final dateStr =
+        '${widget.date.year}-${widget.date.month.toString().padLeft(2, '0')}-${widget.date.day.toString().padLeft(2, '0')}';
+    try {
+      final list = await BookingApiService.instance.fetchDateSections(
+        date: dateStr,
+      );
+      if (mounted) {
+        setState(() {
+          _sections = list;
+          _isLoadingSections = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _isLoadingSections = false);
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final status = bookingInfo?.status ?? BookingStatus.available;
-    final isAvailable = status == BookingStatus.available;
-    final isToday = CalendarHelper.isToday(date);
+    final isPast = CalendarHelper.isPast(widget.date);
+    final isToday = CalendarHelper.isToday(widget.date);
+
+    BookingStatus status =
+        widget.bookingInfo?.status ?? BookingStatus.available;
+    if (_sections.isNotEmpty) {
+      final bookedCount = _sections.where((s) => !s.isAvailable).length;
+      if (bookedCount == 0) {
+        status = BookingStatus.available;
+      } else if (bookedCount >= _sections.length) {
+        status = BookingStatus.booked;
+      } else {
+        status = BookingStatus.partial;
+      }
+    }
+
+    final bool canBook =
+        !isPast &&
+        (status == BookingStatus.available || status == BookingStatus.partial);
 
     return Container(
       padding: const EdgeInsets.all(AppSpacing.xl),
       decoration: const BoxDecoration(
         color: AppColors.background,
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(24),
-        ),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -60,16 +107,24 @@ class DateDetailSheet extends StatelessWidget {
           // ── Status Card ────────────────────
           _buildStatusCard(status),
 
-          // ── Booking Details (if booked) ────
-          if (!isAvailable && bookingInfo != null) ...[
-            const SizedBox(height: AppSpacing.lg),
+          const SizedBox(height: AppSpacing.lg),
+
+          // ── Sections Availability ──────────
+          _buildSectionsList(),
+
+          // ── Booking Details (if available in bookingInfo) ────
+          if (widget.bookingInfo != null &&
+              (widget.bookingInfo!.eventType != null ||
+                  widget.bookingInfo!.timeSlot != null ||
+                  widget.bookingInfo!.bookedBy != null)) ...[
+            const SizedBox(height: AppSpacing.md),
             _buildBookingDetails(),
           ],
 
           const SizedBox(height: AppSpacing.xl),
 
           // ── Action Button ──────────────────
-          _buildActionButton(isAvailable, status),
+          _buildActionButton(canBook, isPast),
 
           const SizedBox(height: AppSpacing.lg),
         ],
@@ -78,8 +133,8 @@ class DateDetailSheet extends StatelessWidget {
   }
 
   Widget _buildDateHeader(bool isToday) {
-    final dayNum = date.day.toString().padLeft(2, '0');
-    final monthName = CalendarHelper.getMonthName(date.month);
+    final dayNum = widget.date.day.toString().padLeft(2, '0');
+    final monthName = CalendarHelper.getMonthName(widget.date.month);
 
     return Row(
       children: [
@@ -88,11 +143,9 @@ class DateDetailSheet extends StatelessWidget {
           width: 64,
           height: 64,
           decoration: BoxDecoration(
-            color: AppColors.primary.withOpacity(0.1),
+            color: AppColors.primary.withValues(alpha: 0.1),
             borderRadius: AppRadius.mediumBR,
-            border: Border.all(
-              color: AppColors.primaryLight,
-            ),
+            border: Border.all(color: AppColors.primaryLight),
           ),
           child: Center(
             child: Text(
@@ -114,7 +167,7 @@ class DateDetailSheet extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                '$monthName ${date.year}',
+                '$monthName ${widget.date.year}',
                 style: AppTextStyles.sectionTitle,
               ),
               if (isToday) ...[
@@ -147,22 +200,27 @@ class DateDetailSheet extends StatelessWidget {
   Widget _buildStatusCard(BookingStatus status) {
     Color color;
     String label;
+    String subtitle;
     IconData icon;
 
     switch (status) {
       case BookingStatus.available:
         color = AppColors.available;
         label = lang('available');
+        subtitle = lang('all_sections_available');
         icon = Icons.event_available_rounded;
         break;
       case BookingStatus.booked:
         color = AppColors.booked;
         label = lang('booked');
+        subtitle = lang('all_sections_booked');
         icon = Icons.event_busy_rounded;
         break;
       case BookingStatus.pending:
+      case BookingStatus.partial:
         color = AppColors.pending;
-        label = lang('pending');
+        label = lang('partial');
+        subtitle = lang('partially_booked');
         icon = Icons.pending_actions_rounded;
         break;
     }
@@ -170,11 +228,9 @@ class DateDetailSheet extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(AppSpacing.lg),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.08),
+        color: color.withValues(alpha: 0.08),
         borderRadius: AppRadius.cardBR,
-        border: Border.all(
-          color: color.withOpacity(0.3),
-        ),
+        border: Border.all(color: color.withValues(alpha: 0.3)),
       ),
       child: Row(
         children: [
@@ -182,30 +238,134 @@ class DateDetailSheet extends StatelessWidget {
             width: 44,
             height: 44,
             decoration: BoxDecoration(
-              color: color.withOpacity(0.15),
+              color: color.withValues(alpha: 0.15),
               borderRadius: AppRadius.smallBR,
             ),
             child: Icon(icon, color: color, size: 24),
           ),
           const SizedBox(width: AppSpacing.md),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                lang('status'),
-                style: AppTextStyles.secondaryText,
-              ),
-              const SizedBox(height: AppSpacing.xs),
-              Text(
-                label,
-                style: AppTextStyles.cardTitle.copyWith(
-                  color: color,
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: AppTextStyles.cardTitle.copyWith(color: color),
                 ),
-              ),
-            ],
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  subtitle,
+                  style: AppTextStyles.secondaryText.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildSectionsList() {
+    if (_isLoadingSections) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.symmetric(vertical: AppSpacing.md),
+          child: SizedBox(
+            width: 24,
+            height: 24,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              color: AppColors.primary,
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (_sections.isEmpty) return const SizedBox.shrink();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          lang('sections_status'),
+          style: AppTextStyles.body.copyWith(
+            fontWeight: FontWeight.w600,
+            color: AppColors.textPrimary,
+          ),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        ..._sections.map((sec) {
+          final isSecAvail = sec.isAvailable;
+          final color = isSecAvail ? AppColors.available : AppColors.booked;
+
+          return Container(
+            margin: const EdgeInsets.only(bottom: AppSpacing.xs),
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.md,
+              vertical: AppSpacing.sm,
+            ),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: AppRadius.smallBR,
+              border: Border.all(color: color.withValues(alpha: 0.3)),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  isSecAvail
+                      ? Icons.check_circle_outline_rounded
+                      : Icons.cancel_outlined,
+                  color: color,
+                  size: 18,
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        sec.sectionName,
+                        style: AppTextStyles.body.copyWith(
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      if (sec.capacity > 0)
+                        Text(
+                          '${sec.capacity} ${lang('guests')}',
+                          style: AppTextStyles.caption.copyWith(
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.sm,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.12),
+                    borderRadius: AppRadius.smallBR,
+                  ),
+                  child: Text(
+                    isSecAvail
+                        ? lang('section_available')
+                        : lang('section_booked'),
+                    style: AppTextStyles.caption.copyWith(
+                      color: color,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        }),
+      ],
     );
   }
 
@@ -219,40 +379,40 @@ class DateDetailSheet extends StatelessWidget {
       child: Column(
         children: [
           // Event type
-          if (bookingInfo!.eventType != null)
+          if (widget.bookingInfo!.eventType != null)
             _detailRow(
               icon: Icons.celebration_rounded,
               label: lang('event'),
-              value: bookingInfo!.eventType!,
+              value: widget.bookingInfo!.eventType!,
             ),
 
           // Time slot
-          if (bookingInfo!.timeSlot != null) ...[
+          if (widget.bookingInfo!.timeSlot != null) ...[
             const SizedBox(height: AppSpacing.md),
             _detailRow(
               icon: Icons.access_time_rounded,
               label: lang('time_slot'),
-              value: bookingInfo!.timeSlot!,
+              value: widget.bookingInfo!.timeSlot!,
             ),
           ],
 
           // Booked by
-          if (bookingInfo!.bookedBy != null) ...[
+          if (widget.bookingInfo!.bookedBy != null) ...[
             const SizedBox(height: AppSpacing.md),
             _detailRow(
               icon: Icons.person_rounded,
               label: lang('booked_by'),
-              value: bookingInfo!.bookedBy!,
+              value: widget.bookingInfo!.bookedBy!,
             ),
           ],
 
           // Contact
-          if (bookingInfo!.contactNumber != null) ...[
+          if (widget.bookingInfo!.contactNumber != null) ...[
             const SizedBox(height: AppSpacing.md),
             _detailRow(
               icon: Icons.call_rounded,
               label: lang('contact'),
-              value: bookingInfo!.contactNumber!,
+              value: widget.bookingInfo!.contactNumber!,
             ),
           ],
         ],
@@ -281,9 +441,7 @@ class DateDetailSheet extends StatelessWidget {
             const SizedBox(height: 2),
             Text(
               value,
-              style: AppTextStyles.body.copyWith(
-                fontWeight: FontWeight.w500,
-              ),
+              style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w500),
             ),
           ],
         ),
@@ -291,84 +449,54 @@ class DateDetailSheet extends StatelessWidget {
     );
   }
 
-  Widget _buildActionButton(
-    bool isAvailable,
-    BookingStatus status,
-  ) {
-    if (isAvailable) {
-      return SizedBox(
-        height: AppSize.buttonHeight,
-        child: ElevatedButton.icon(
-          onPressed: onBookTap,
-          icon: const Icon(
-            Icons.calendar_month_rounded,
-            size: 22,
-          ),
-          label: Text(
-            lang('book_this_date'),
-            style: AppTextStyles.buttonText,
-          ),
-        ),
-      );
-    }
-
-    if (status == BookingStatus.booked) {
+  Widget _buildActionButton(bool canBook, bool isPast) {
+    if (isPast) {
       return Container(
         height: AppSize.buttonHeight,
         decoration: BoxDecoration(
-          color: AppColors.error.withOpacity(0.08),
+          color: AppColors.textSecondary.withValues(alpha: 0.08),
           borderRadius: AppRadius.buttonBR,
-          border: Border.all(
-            color: AppColors.error.withOpacity(0.3),
-          ),
         ),
         child: Center(
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const Icon(
-                Icons.block_rounded,
-                color: AppColors.error,
-                size: 22,
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              Text(
-                lang('already_booked'),
-                style: AppTextStyles.body.copyWith(
-                  color: AppColors.error,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ],
+          child: Text(
+            lang('date_not_available'),
+            style: AppTextStyles.body.copyWith(
+              color: AppColors.textSecondary,
+              fontWeight: FontWeight.w500,
+            ),
           ),
         ),
       );
     }
 
-    // Pending
+    if (canBook) {
+      return SizedBox(
+        height: AppSize.buttonHeight,
+        child: ElevatedButton.icon(
+          onPressed: widget.onBookTap,
+          icon: const Icon(Icons.calendar_month_rounded, size: 22),
+          label: Text(lang('book_this_date'), style: AppTextStyles.buttonText),
+        ),
+      );
+    }
+
     return Container(
       height: AppSize.buttonHeight,
       decoration: BoxDecoration(
-        color: AppColors.warning.withOpacity(0.08),
+        color: AppColors.error.withValues(alpha: 0.08),
         borderRadius: AppRadius.buttonBR,
-        border: Border.all(
-          color: AppColors.warning.withOpacity(0.3),
-        ),
+        border: Border.all(color: AppColors.error.withValues(alpha: 0.3)),
       ),
       child: Center(
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Icon(
-              Icons.hourglass_top_rounded,
-              color: AppColors.warning,
-              size: 22,
-            ),
+            const Icon(Icons.block_rounded, color: AppColors.error, size: 22),
             const SizedBox(width: AppSpacing.sm),
             Text(
-              lang('pending'),
+              lang('already_booked'),
               style: AppTextStyles.body.copyWith(
-                color: AppColors.warning,
+                color: AppColors.error,
                 fontWeight: FontWeight.w500,
               ),
             ),

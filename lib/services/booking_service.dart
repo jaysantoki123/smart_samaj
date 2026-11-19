@@ -56,8 +56,12 @@ class BookingApiService {
       );
     }
 
-    if (response.statusCode < 200 || response.statusCode >= 300 || decoded['success'] != true) {
-      final message = decoded['message']?.toString() ?? 'Operation failed (${response.statusCode})';
+    if (response.statusCode < 200 ||
+        response.statusCode >= 300 ||
+        decoded['success'] != true) {
+      final message =
+          decoded['message']?.toString() ??
+          'Operation failed (${response.statusCode})';
       throw BookingApiException(message, statusCode: response.statusCode);
     }
 
@@ -68,11 +72,15 @@ class BookingApiService {
     if (error is BookingApiException) {
       throw error;
     } else if (error is SocketException) {
-      throw BookingApiException('Unable to connect to server. Please check your internet.');
+      throw BookingApiException(
+        'Unable to connect to server. Please check your internet.',
+      );
     } else if (error is TimeoutException) {
       throw BookingApiException('Request timed out. Please try again.');
     } else {
-      throw BookingApiException(error.toString().replaceFirst('Exception: ', ''));
+      throw BookingApiException(
+        error.toString().replaceFirst('Exception: ', ''),
+      );
     }
   }
 
@@ -90,7 +98,10 @@ class BookingApiService {
       final List<dynamic> rows = result['data'] ?? [];
 
       return rows
-          .map((json) => BookingHallSection.fromJson(Map<String, dynamic>.from(json)))
+          .map(
+            (json) =>
+                BookingHallSection.fromJson(Map<String, dynamic>.from(json)),
+          )
           .toList();
     } catch (e) {
       _handleError(e);
@@ -111,7 +122,69 @@ class BookingApiService {
       final List<dynamic> rows = result['data'] ?? [];
 
       return rows
-          .map((json) => BookingEventType.fromJson(Map<String, dynamic>.from(json)))
+          .map(
+            (json) =>
+                BookingEventType.fromJson(Map<String, dynamic>.from(json)),
+          )
+          .toList();
+    } catch (e) {
+      _handleError(e);
+    }
+  }
+
+  // GET /api/calendar?month=YYYY-MM&hall_id=1
+  Future<List<CalendarDayAvailability>> fetchMonthlyCalendar({
+    required String month,
+    int hallId = 1,
+  }) async {
+    try {
+      final response = await http
+          .get(
+            Uri.parse(
+              '${ApiConfig.baseUrl}/calendar?month=$month&hall_id=$hallId',
+            ),
+            headers: _headers,
+          )
+          .timeout(ApiConfig.timeout);
+
+      final result = _decodeResponse(response);
+      final List<dynamic> rows = result['data'] ?? [];
+
+      return rows
+          .map(
+            (json) => CalendarDayAvailability.fromJson(
+              Map<String, dynamic>.from(json),
+            ),
+          )
+          .toList();
+    } catch (e) {
+      _handleError(e);
+    }
+  }
+
+  // GET /api/calendar/date/:date?hall_id=1
+  Future<List<DateSectionDetail>> fetchDateSections({
+    required String date,
+    int hallId = 1,
+  }) async {
+    try {
+      final response = await http
+          .get(
+            Uri.parse(
+              '${ApiConfig.baseUrl}/calendar/date/$date?hall_id=$hallId',
+            ),
+            headers: _headers,
+          )
+          .timeout(ApiConfig.timeout);
+
+      final result = _decodeResponse(response);
+      final List<dynamic> rows = result['sections'] ?? [];
+
+      return rows
+          .map(
+            (json) =>
+                DateSectionDetail.fromJson(Map<String, dynamic>.from(json)),
+          )
           .toList();
     } catch (e) {
       _handleError(e);
@@ -143,9 +216,7 @@ class BookingApiService {
 
       final result = _decodeResponse(response);
 
-      return BookingPreview.fromJson(
-        Map<String, dynamic>.from(result['data']),
-      );
+      return BookingPreview.fromJson(Map<String, dynamic>.from(result['data']));
     } catch (e) {
       _handleError(e);
     }
@@ -198,10 +269,7 @@ class BookingApiService {
   Future<List<Map<String, dynamic>>> fetchMyBookings() async {
     try {
       final response = await http
-          .get(
-            Uri.parse('${ApiConfig.baseUrl}/bookings/my'),
-            headers: _headers,
-          )
+          .get(Uri.parse('${ApiConfig.baseUrl}/bookings/my'), headers: _headers)
           .timeout(ApiConfig.timeout);
 
       final result = _decodeResponse(response);
@@ -256,7 +324,9 @@ class BookingApiService {
     String? screenshotPath,
   }) async {
     try {
-      if (screenshotPath != null && screenshotPath.isNotEmpty && File(screenshotPath).existsSync()) {
+      if (screenshotPath != null &&
+          screenshotPath.isNotEmpty &&
+          File(screenshotPath).existsSync()) {
         final request = http.MultipartRequest(
           'POST',
           Uri.parse('${ApiConfig.baseUrl}/payments'),

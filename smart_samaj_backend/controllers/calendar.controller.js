@@ -11,39 +11,51 @@ export const getMonthlyAvailability = async (req, res, next) => {
     const targetMonth = month || `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 
     // Get total sections count for hall
-    let hallId = hall_id || 1;
+    let hallId = parseInt(hall_id, 10) || 1;
     const sections = await HallSection.findAll({ where: { hall_id: hallId } });
     const totalSectionsCount = sections.length;
 
-    // Get all non-cancelled bookings in this month
-    const bookings = await Booking.findAll({
-      attributes: ['id', 'section_id', 'booking_date', 'status'],
-      where: {
-        hall_id: hallId,
-        booking_date: { [Op.like]: `${targetMonth}-%` },
-        status: { [Op.in]: ['pending', 'approved', 'confirmed'] }
-      }
-    });
-
-    // Group bookings by date
-    const bookingMap = {};
-    bookings.forEach(b => {
-      const dateStr = String(b.booking_date);
-      if (!bookingMap[dateStr]) {
-        bookingMap[dateStr] = [];
-      }
-      bookingMap[dateStr].push(b);
-    });
-
     // Generate month days
     const [yearStr, mStr] = targetMonth.split('-');
-    const daysInMonth = new Date(parseInt(yearStr), parseInt(mStr), 0).getDate();
+    const daysInMonth = new Date(parseInt(yearStr, 10), parseInt(mStr, 10), 0).getDate();
+    const monthStart = `${targetMonth}-01`;
+    const monthEnd = `${targetMonth}-${String(daysInMonth).padStart(2, '0')}`;
+
+    // Get all non-cancelled bookings overlapping this month
+    const bookings = await Booking.findAll({
+      attributes: ['id', 'section_id', 'booking_date', 'end_date', 'status'],
+      where: {
+        hall_id: hallId,
+        status: { [Op.in]: ['pending', 'approved', 'confirmed'] },
+        booking_date: { [Op.lte]: monthEnd },
+        [Op.or]: [
+          { end_date: { [Op.gte]: monthStart } },
+          {
+            [Op.and]: [
+              { end_date: null },
+              { booking_date: { [Op.gte]: monthStart } }
+            ]
+          }
+        ]
+      }
+    });
+
     const daysList = [];
 
     for (let day = 1; day <= daysInMonth; day++) {
       const dateStr = `${targetMonth}-${String(day).padStart(2, '0')}`;
-      const dayBookings = bookingMap[dateStr] || [];
-      const bookedSections = dayBookings.length;
+      
+      // Distinct sections booked on this day
+      const bookedSectionIds = new Set();
+      bookings.forEach(b => {
+        const bStart = String(b.booking_date);
+        const bEnd = b.end_date ? String(b.end_date) : bStart;
+        if (bStart <= dateStr && bEnd >= dateStr) {
+          bookedSectionIds.add(b.section_id);
+        }
+      });
+
+      const bookedSections = bookedSectionIds.size;
 
       let status = 'available';
       if (bookedSections > 0 && bookedSections < totalSectionsCount) {
@@ -64,7 +76,7 @@ export const getMonthlyAvailability = async (req, res, next) => {
     res.json({
       success: true,
       month: targetMonth,
-      hall_id: parseInt(hallId),
+      hall_id: hallId,
       data: daysList
     });
   } catch (error) {
@@ -76,20 +88,29 @@ export const getMonthlyAvailability = async (req, res, next) => {
 export const getDateAvailability = async (req, res, next) => {
   try {
     const { date } = req.params;
-    const hallId = req.query.hall_id || 1;
+    const hallId = parseInt(req.query.hall_id, 10) || 1;
 
     // Get all sections
     const sections = await HallSection.findAll({ where: { hall_id: hallId } });
 
-    // Get bookings on date
+    // Get bookings overlapping this date
     const bookings = await Booking.findAll({
       where: {
         hall_id: hallId,
-        booking_date: date,
-        status: { [Op.in]: ['pending', 'approved', 'confirmed'] }
+        status: { [Op.in]: ['pending', 'approved', 'confirmed'] },
+        booking_date: { [Op.lte]: date },
+        [Op.or]: [
+          { end_date: { [Op.gte]: date } },
+          {
+            [Op.and]: [
+              { end_date: null },
+              { booking_date: date }
+            ]
+          }
+        ]
       },
       include: [
-        { model: User, as: 'user', attributes: ['name'] },
+        { model: User, as: 'user', attributes: ['name', 'mobile_number'] },
         { model: EventType, as: 'eventType', attributes: ['name'] }
       ]
     });
@@ -107,6 +128,8 @@ export const getDateAvailability = async (req, res, next) => {
           booking_number: existingBooking.booking_number,
           event_name: existingBooking.event_name,
           event_type: existingBooking.eventType ? existingBooking.eventType.name : null,
+          booked_by: existingBooking.user ? existingBooking.user.name : null,
+          contact_number: existingBooking.user ? existingBooking.user.mobile_number : null,
           status: existingBooking.status
         } : null
       };
@@ -115,7 +138,7 @@ export const getDateAvailability = async (req, res, next) => {
     res.json({
       success: true,
       date: date,
-      hall_id: parseInt(hallId),
+      hall_id: hallId,
       sections: sectionAvailability
     });
   } catch (error) {

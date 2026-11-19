@@ -10,6 +10,7 @@ import '../../screens/bookings/payment_screen.dart';
 import '../../services/booking_service.dart';
 import '../../services/auth_service.dart';
 import '../../models/booking_api_models.dart';
+import '../calendar/calendar_screen.dart';
 import '../main_shell.dart';
 
 class BookingFormScreen extends StatefulWidget {
@@ -50,7 +51,8 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
   bool _isDateRange = false; // false = single day, true = date range
   String? _selectedTimeSlot;
   bool _isAC = true; // AC preference within the section
-  PaymentOption _selectedPaymentOption = PaymentOption.half; // 50% advance default
+  PaymentOption _selectedPaymentOption =
+      PaymentOption.half; // 50% advance default
   bool _isLoading = false;
   bool _showReview = false;
 
@@ -92,7 +94,10 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
     final user = AuthService.instance.currentUser;
     if (user != null) {
       _nameController.text = user.name;
-      _mobileController.text = user.mobileNumber.replaceAll('+91', '').replaceAll(' ', '').trim();
+      _mobileController.text = user.mobileNumber
+          .replaceAll('+91', '')
+          .replaceAll(' ', '')
+          .trim();
     }
 
     _loadBookingOptions();
@@ -164,7 +169,11 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
       setState(() => _hallPartError = null);
     }
 
-    final today = DateTime(DateTime.now().year, DateTime.now().month, DateTime.now().day);
+    final today = DateTime(
+      DateTime.now().year,
+      DateTime.now().month,
+      DateTime.now().day,
+    );
 
     // From date
     if (_fromDate == null) {
@@ -233,7 +242,9 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
 
     try {
       final startDateStr = _formatDateForApi(_fromDate!);
-      final endDateStr = _formatDateForApi(_isDateRange ? _toDate! : _fromDate!);
+      final endDateStr = _formatDateForApi(
+        _isDateRange ? _toDate! : _fromDate!,
+      );
 
       final preview = await BookingApiService.instance.previewBooking(
         hallId: _hallId,
@@ -298,7 +309,9 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
 
     try {
       final startDateStr = _formatDateForApi(_fromDate!);
-      final endDateStr = _formatDateForApi(_isDateRange ? _toDate! : _fromDate!);
+      final endDateStr = _formatDateForApi(
+        _isDateRange ? _toDate! : _fromDate!,
+      );
 
       final result = await BookingApiService.instance.createBooking(
         hallId: _hallId,
@@ -310,14 +323,20 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
         guestCount: int.parse(_guestsController.text.trim()),
         timeSlot: _selectedTimeSlot!,
         isAC: _selectedSection!.hasAC && _isAC,
-        paymentOption: _selectedPaymentOption == PaymentOption.half ? 'half' : 'full',
-        specialNote: _noteController.text.trim().isEmpty ? null : _noteController.text.trim(),
+        paymentOption: _selectedPaymentOption == PaymentOption.half
+            ? 'half'
+            : 'full',
+        specialNote: _noteController.text.trim().isEmpty
+            ? null
+            : _noteController.text.trim(),
       );
 
       if (!mounted) return;
 
       final bookingId = result['id'].toString();
-      final totalAmt = double.tryParse(result['total_amount']?.toString() ?? '') ?? _bookingPreview!.totalAmount;
+      final totalAmt =
+          double.tryParse(result['total_amount']?.toString() ?? '') ??
+          _bookingPreview!.totalAmount;
 
       final newBooking = UserBooking(
         id: bookingId,
@@ -332,7 +351,9 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
         guestCount: int.parse(_guestsController.text.trim()),
         status: UserBookingStatus.pending,
         bookedOn: DateTime.now(),
-        note: _noteController.text.trim().isEmpty ? null : _noteController.text.trim(),
+        note: _noteController.text.trim().isEmpty
+            ? null
+            : _noteController.text.trim(),
         totalAmount: totalAmt,
         paidAmount: 0.0,
         paymentOption: _selectedPaymentOption,
@@ -974,6 +995,54 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
 
         const SizedBox(height: AppSpacing.md),
 
+        // ── Quick Availability Calendar Link ──
+        GestureDetector(
+          onTap: () {
+            Navigator.of(
+              context,
+            ).push(MaterialPageRoute(builder: (_) => const CalendarScreen()));
+          },
+          child: Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.md,
+              vertical: AppSpacing.sm,
+            ),
+            decoration: BoxDecoration(
+              color: AppColors.primary.withValues(alpha: 0.06),
+              borderRadius: AppRadius.smallBR,
+              border: Border.all(
+                color: AppColors.primary.withValues(alpha: 0.2),
+              ),
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.event_available_rounded,
+                  color: AppColors.primary,
+                  size: 18,
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: Text(
+                    lang('view_availability'),
+                    style: AppTextStyles.caption.copyWith(
+                      color: AppColors.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                const Icon(
+                  Icons.arrow_forward_ios_rounded,
+                  color: AppColors.primary,
+                  size: 12,
+                ),
+              ],
+            ),
+          ),
+        ),
+
+        const SizedBox(height: AppSpacing.md),
+
         // ── Date Picker(s) ────────────────────
         if (!_isDateRange) ...[
           _buildSingleDateTile(
@@ -1551,7 +1620,9 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                         color: _selectedPaymentOption == PaymentOption.half
                             ? AppColors.primary
                             : AppColors.border,
-                        width: _selectedPaymentOption == PaymentOption.half ? 2 : 1,
+                        width: _selectedPaymentOption == PaymentOption.half
+                            ? 2
+                            : 1,
                       ),
                     ),
                     child: Row(
@@ -1572,7 +1643,8 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
                                 children: [
                                   Text(
                                     lang('pay_first_half'),
@@ -1623,7 +1695,9 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                         color: _selectedPaymentOption == PaymentOption.full
                             ? AppColors.primary
                             : AppColors.border,
-                        width: _selectedPaymentOption == PaymentOption.full ? 2 : 1,
+                        width: _selectedPaymentOption == PaymentOption.full
+                            ? 2
+                            : 1,
                       ),
                     ),
                     child: Row(
@@ -1644,7 +1718,8 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
                                 children: [
                                   Text(
                                     lang('pay_full'),

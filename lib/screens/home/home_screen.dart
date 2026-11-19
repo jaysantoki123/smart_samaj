@@ -8,6 +8,7 @@ import '../../models/home_data.dart';
 import '../../services/home_service.dart';
 import '../notices/all_notices_screen.dart';
 import '../notices/notice_detail_screen.dart';
+import '../calendar/calendar_screen.dart';
 import 'package:shimmer/shimmer.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -506,89 +507,110 @@ class _HomeScreenState extends State<HomeScreen> {
     // This will come from API — hardcoded for now
     final bool isAvailableToday = true;
 
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.lg),
-      decoration: BoxDecoration(
-        color: AppColors.background,
-        borderRadius: AppRadius.cardBR,
-        border: Border.all(
-          color: isAvailableToday
-              ? AppColors.available.withValues(alpha: 0.3)
-              : AppColors.booked.withValues(alpha: 0.3),
+    return GestureDetector(
+      onTap: () {
+        Navigator.of(
+          context,
+        ).push(MaterialPageRoute(builder: (_) => const CalendarScreen()));
+      },
+      child: Container(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        decoration: BoxDecoration(
+          color: AppColors.background,
+          borderRadius: AppRadius.cardBR,
+          border: Border.all(
+            color: isAvailableToday
+                ? AppColors.available.withValues(alpha: 0.3)
+                : AppColors.booked.withValues(alpha: 0.3),
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.04),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
+            ),
+          ],
         ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          // Status icon
-          Container(
-            width: 52,
-            height: 52,
-            decoration: BoxDecoration(
-              color: isAvailableToday
-                  ? AppColors.available.withValues(alpha: 0.1)
-                  : AppColors.booked.withValues(alpha: 0.1),
-              borderRadius: AppRadius.mediumBR,
+        child: Row(
+          children: [
+            // Status icon
+            Container(
+              width: 52,
+              height: 52,
+              decoration: BoxDecoration(
+                color: isAvailableToday
+                    ? AppColors.available.withValues(alpha: 0.1)
+                    : AppColors.booked.withValues(alpha: 0.1),
+                borderRadius: AppRadius.mediumBR,
+              ),
+              child: Icon(
+                isAvailableToday
+                    ? Icons.event_available_rounded
+                    : Icons.event_busy_rounded,
+                color: isAvailableToday
+                    ? AppColors.available
+                    : AppColors.booked,
+                size: 28,
+              ),
             ),
-            child: Icon(
-              isAvailableToday
-                  ? Icons.event_available_rounded
-                  : Icons.event_busy_rounded,
-              color: isAvailableToday ? AppColors.available : AppColors.booked,
-              size: 28,
-            ),
-          ),
 
-          const SizedBox(width: AppSpacing.lg),
+            const SizedBox(width: AppSpacing.lg),
 
-          // Status text
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(lang('today_status'), style: AppTextStyles.secondaryText),
-                const SizedBox(height: AppSpacing.xs),
-                Text(
-                  isAvailableToday
-                      ? lang('hall available')
-                      : lang('hall booked'),
-                  style: AppTextStyles.cardTitle.copyWith(
-                    color: isAvailableToday
-                        ? AppColors.available
-                        : AppColors.booked,
+            // Status text
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    lang('today_status'),
+                    style: AppTextStyles.secondaryText,
                   ),
-                ),
-              ],
+                  const SizedBox(height: AppSpacing.xs),
+                  Text(
+                    isAvailableToday
+                        ? lang('hall available')
+                        : lang('hall booked'),
+                    style: AppTextStyles.cardTitle.copyWith(
+                      color: isAvailableToday
+                          ? AppColors.available
+                          : AppColors.booked,
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
 
-          // Status dot
-          Container(
-            width: 14,
-            height: 14,
-            decoration: BoxDecoration(
-              color: isAvailableToday ? AppColors.available : AppColors.booked,
-              shape: BoxShape.circle,
-              boxShadow: [
-                BoxShadow(
-                  color:
-                      (isAvailableToday
-                              ? AppColors.available
-                              : AppColors.booked)
-                          .withValues(alpha: 0.4),
-                  blurRadius: 6,
-                  spreadRadius: 2,
-                ),
-              ],
+            // View availability badge & arrow
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.sm,
+                vertical: AppSpacing.xs,
+              ),
+              decoration: BoxDecoration(
+                color: AppColors.primary.withValues(alpha: 0.08),
+                borderRadius: AppRadius.smallBR,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    lang('calendar'),
+                    style: AppTextStyles.caption.copyWith(
+                      color: AppColors.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(width: 2),
+                  const Icon(
+                    Icons.chevron_right_rounded,
+                    color: AppColors.primary,
+                    size: 16,
+                  ),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -604,9 +626,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
         const SizedBox(height: AppSpacing.lg),
 
-        // ── Button 1: View Availability ──────
+        // ── Button 1: Book Hall ──────
         _QuickActionButton(
-          icon: Icons.calendar_month_rounded,
+          icon: Icons.add_circle_outline_rounded,
           label: lang('book_hall'),
           color: AppColors.primary,
           onTap: () {
@@ -618,6 +640,20 @@ class _HomeScreenState extends State<HomeScreen> {
                 MaterialPageRoute(builder: (_) => const BookingFormScreen()),
               );
             }
+          },
+        ),
+
+        const SizedBox(height: AppSpacing.md),
+
+        // ── Button 2: Availability Calendar ──────
+        _QuickActionButton(
+          icon: Icons.calendar_month_rounded,
+          label: lang('availability_calendar'),
+          color: AppColors.warning,
+          onTap: () {
+            Navigator.of(
+              context,
+            ).push(MaterialPageRoute(builder: (_) => const CalendarScreen()));
           },
         ),
 

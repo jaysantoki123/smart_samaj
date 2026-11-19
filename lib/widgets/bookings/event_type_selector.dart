@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/app_theme.dart';
-import '../../localization/languages/lang.dart';
 import '../../models/booking_api_models.dart';
 
 class EventTypeSelector extends StatelessWidget {
@@ -29,10 +28,14 @@ class EventTypeSelector extends StatelessWidget {
     if (value.contains('birthday') || value.contains('જન્મદિવસ')) {
       return Icons.cake_rounded;
     }
-    if (value.contains('meeting') || value.contains('બેઠક') || value.contains('મીટિંગ')) {
+    if (value.contains('meeting') ||
+        value.contains('બેઠક') ||
+        value.contains('મીટિંગ')) {
       return Icons.groups_rounded;
     }
-    if (value.contains('religious') || value.contains('ધાર્મિક') || value.contains('પૂજા')) {
+    if (value.contains('religious') ||
+        value.contains('ધાર્મિક') ||
+        value.contains('પૂજા')) {
       return Icons.temple_hindu_rounded;
     }
 

@@ -8,7 +8,7 @@ class ApiConfig {
     if (kIsWeb) {
       return 'http://localhost:5000/api';
     } else if (defaultTargetPlatform == TargetPlatform.android) {
-      return 'http://10.115.74.89:5000/api';
+      return 'http://10.101.217.56:5000/api';
     } else {
       return 'http://localhost:5000/api';
     }

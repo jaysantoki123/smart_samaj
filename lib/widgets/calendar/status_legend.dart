@@ -21,23 +21,14 @@ class StatusLegend extends StatelessWidget {
             color: AppColors.available,
             label: lang('available'),
           ),
-          _buildLegendItem(
-            color: AppColors.booked,
-            label: lang('booked'),
-          ),
-          _buildLegendItem(
-            color: AppColors.pending,
-            label: lang('pending'),
-          ),
+          _buildLegendItem(color: AppColors.booked, label: lang('booked')),
+          _buildLegendItem(color: AppColors.pending, label: lang('partial')),
         ],
       ),
     );
   }
 
-  Widget _buildLegendItem({
-    required Color color,
-    required String label,
-  }) {
+  Widget _buildLegendItem({required Color color, required String label}) {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -49,7 +40,7 @@ class StatusLegend extends StatelessWidget {
             shape: BoxShape.circle,
             boxShadow: [
               BoxShadow(
-                color: color.withOpacity(0.3),
+                color: color.withValues(alpha: 0.3),
                 blurRadius: 4,
                 spreadRadius: 1,
               ),

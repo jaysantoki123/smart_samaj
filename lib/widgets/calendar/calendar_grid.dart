@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/app_theme.dart';
-import '../../localization/languages/lang.dart';
 import '../../models/booking_model.dart';
 import '../../utils/calendar_helper.dart';
 
@@ -59,9 +58,7 @@ class CalendarGrid extends StatelessWidget {
         return Expanded(
           child: Center(
             child: Padding(
-              padding: const EdgeInsets.symmetric(
-                vertical: AppSpacing.sm,
-              ),
+              padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
               child: Text(
                 day,
                 style: AppTextStyles.caption.copyWith(
@@ -79,10 +76,7 @@ class CalendarGrid extends StatelessWidget {
   /// Calendar date grid
   Widget _buildDateGrid() {
     final daysInMonth = CalendarHelper.daysInMonth(year, month);
-    final firstWeekday = CalendarHelper.firstWeekdayOfMonth(
-      year,
-      month,
-    );
+    final firstWeekday = CalendarHelper.firstWeekdayOfMonth(year, month);
 
     // Total cells needed (empty + days)
     final totalCells = firstWeekday + daysInMonth;
@@ -100,9 +94,7 @@ class CalendarGrid extends StatelessWidget {
               return const Expanded(child: SizedBox(height: 52));
             }
 
-            return Expanded(
-              child: _buildDateCell(day),
-            );
+            return Expanded(child: _buildDateCell(day));
           }),
         );
       }),
@@ -115,8 +107,8 @@ class CalendarGrid extends StatelessWidget {
     final isToday = CalendarHelper.isToday(date);
     final isPast = CalendarHelper.isPast(date);
     final bookingInfo = bookings[day];
-    final isSelected = selectedDate != null &&
-        CalendarHelper.isSameDay(date, selectedDate!);
+    final isSelected =
+        selectedDate != null && CalendarHelper.isSameDay(date, selectedDate!);
 
     // Determine cell color
     Color? bgColor;
@@ -147,10 +139,7 @@ class CalendarGrid extends StatelessWidget {
           color: bgColor,
           borderRadius: AppRadius.smallBR,
           border: isToday && !isSelected
-              ? Border.all(
-                  color: AppColors.primary,
-                  width: 1.5,
-                )
+              ? Border.all(color: AppColors.primary, width: 1.5)
               : null,
         ),
         child: Column(
@@ -175,9 +164,7 @@ class CalendarGrid extends StatelessWidget {
                 width: 7,
                 height: 7,
                 decoration: BoxDecoration(
-                  color: isSelected
-                      ? AppColors.textOnPrimary
-                      : dotColor,
+                  color: isSelected ? AppColors.textOnPrimary : dotColor,
                   shape: BoxShape.circle,
                 ),
               ),

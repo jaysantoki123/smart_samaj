@@ -1,6 +1,6 @@
 -- SamajSetu MySQL Schema DDL
-CREATE DATABASE IF NOT EXISTS `samaj_setu` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-USE `samaj_setu`;
+CREATE DATABASE IF NOT EXISTS `smart_samaj` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+USE `smart_samaj`;
 
 -- Users Table
 CREATE TABLE IF NOT EXISTS `users` (

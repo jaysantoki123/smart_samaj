@@ -34,6 +34,11 @@ router.get('/reports/bookings', adminController.getBookingsReport);
 router.get('/reports/payments', adminController.getPaymentsReport);
 router.get('/reports/revenue', adminController.getRevenueReport);
 
+// Users Management
+router.get('/users', adminController.getAdminUsers);
+router.put('/users/:id/role', adminController.updateUserRole);
+router.put('/users/:id/profile', adminController.updateAdminUserProfile);
+
 // Settings
 router.get('/settings', adminController.getSettings);
 router.put('/settings', adminController.updateSettings);

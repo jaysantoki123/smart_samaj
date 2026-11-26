@@ -25,14 +25,15 @@ export const getProfile = async (req, res, next) => {
 export const updateProfile = async (req, res, next) => {
   try {
     const userId = req.user.id;
-    const { name } = req.body;
+    const { name, preferred_language } = req.body;
 
     const user = await User.findByPk(userId);
     if (!user) {
       return res.status(404).json({ success: false, message: 'User not found' });
     }
 
-    if (name !== undefined) user.name = name;
+    if (name !== undefined) user.name = name.trim();
+    if (preferred_language !== undefined) user.preferred_language = preferred_language;
     await user.save();
 
     res.json({

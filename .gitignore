@@ -51,3 +51,7 @@ app.*.map.json
 
 # Backend dependencies (see smart_samaj_backend/.gitignore)
 smart_samaj_backend/node_modules/
+
+# Admin Portal dependencies & build artifacts
+smart_samaj_admin/node_modules/
+smart_samaj_admin/dist/

@@ -448,6 +448,107 @@ export const getRevenueReport = async (req, res, next) => {
   }
 };
 
+// Users: GET /api/admin/users
+export const getAdminUsers = async (req, res, next) => {
+  try {
+    const { search } = req.query;
+    const where = {};
+    if (search) {
+      where[Op.or] = [
+        { name: { [Op.like]: `%${search}%` } },
+        { mobile_number: { [Op.like]: `%${search}%` } }
+      ];
+    }
+    const users = await User.findAll({
+      where,
+      attributes: ['id', 'name', 'mobile_number', 'role', 'preferred_language', 'created_at'],
+      order: [['created_at', 'DESC']]
+    });
+    res.json({
+      success: true,
+      total_records: users.length,
+      data: { users }
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Users: PUT /api/admin/users/:id/role
+export const updateUserRole = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const { role } = req.body;
+
+    if (!['admin', 'user'].includes(role)) {
+      return res.status(400).json({ success: false, message: 'Invalid role specified. Must be user or admin.' });
+    }
+
+    const user = await User.findByPk(id);
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found.' });
+    }
+
+    if (req.user && req.user.id === parseInt(id) && role !== 'admin') {
+      return res.status(400).json({ success: false, message: 'You cannot revoke your own administrator privileges.' });
+    }
+
+    user.role = role;
+    await user.save();
+
+    res.json({
+      success: true,
+      message: `User role successfully updated to ${role === 'admin' ? 'Trustee / Admin' : 'Samaj Member'}.`,
+      data: { user: { id: user.id, name: user.name, role: user.role } }
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Users: PUT /api/admin/users/:id/profile
+export const updateAdminUserProfile = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const { name, preferred_language, mobile_number } = req.body;
+
+    const user = await User.findByPk(id);
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found.' });
+    }
+
+    if (name !== undefined) user.name = name.trim();
+    if (preferred_language !== undefined) user.preferred_language = preferred_language;
+    if (mobile_number !== undefined && mobile_number.trim() !== user.mobile_number) {
+      const trimmedMobile = mobile_number.trim();
+      const existing = await User.findOne({ where: { mobile_number: trimmedMobile } });
+      if (existing && existing.id !== parseInt(id)) {
+        return res.status(400).json({ success: false, message: 'Mobile number is already registered to another member.' });
+      }
+      user.mobile_number = trimmedMobile;
+    }
+
+    await user.save();
+
+    res.json({
+      success: true,
+      message: 'Member profile updated successfully.',
+      data: {
+        user: {
+          id: user.id,
+          name: user.name,
+          mobile_number: user.mobile_number,
+          role: user.role,
+          preferred_language: user.preferred_language,
+          profile_image: user.profile_image
+        }
+      }
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 // Settings: GET /api/admin/settings
 export const getSettings = async (req, res, next) => {
   try {

@@ -3,7 +3,7 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 const sequelize = new Sequelize(
-  process.env.DB_NAME || 'samaj_setu',
+  process.env.DB_NAME || 'smart_samaj',
   process.env.DB_USER || 'root',
   process.env.DB_PASSWORD || '',
   {
